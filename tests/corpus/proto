@@ -1,0 +1,5 @@
+:: items <<X
+a
+X
+:: item "a b" run="sh -c x" mark
+:: set preview="p {}" value=1

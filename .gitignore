@@ -1,0 +1,15 @@
+# make puts everything it produces here
+/build/
+
+# valac intermediates and binaries left by hand-run compiles
+*.vala.c
+*.vapi
+*.o
+*.so
+/ntrm
+/ntrm-ui
+
+# libFuzzer findings, if run by hand
+crash-*
+leak-*
+timeout-*

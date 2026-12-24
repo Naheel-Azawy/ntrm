@@ -1,0 +1,510 @@
+/* ---- windows -------------------------------------------------------- */
+
+/* Solid black, unless the window has the `clear' class (floating windows by
+   default, or --transparent): then what is behind shows through, as in gmenu.
+   The colours are white, black and grey only. */
+window.ntrm.background {
+    background-color: #000;
+    color: #fff;
+}
+
+window.ntrm.clear.background {
+    border: 1px solid alpha(white, 0.12);
+    background-color: rgba(0, 0, 0, 0.6);
+}
+
+window.ntrm.term.clear.background {
+    background-color: rgba(0, 0, 0, 0.5);
+}
+
+.screen {
+    color: #e6e6e6;
+}
+
+.ntview {
+    padding: 4px 6px;
+}
+
+.split-after  { border-left: 1px solid alpha(white, 0.18); }
+.split-before { border-right: 1px solid alpha(white, 0.18); }
+.split-below  { border-top: 1px solid alpha(white, 0.18); }
+
+/* ---- header, search, path ------------------------------------------- */
+
+.actionbar {
+    padding: 4px 4px 6px 4px;
+}
+
+.prompt, .header {
+    font-weight: bold;
+}
+
+entry.search {
+    min-height: 28px;
+    background: alpha(white, 0.06);
+    border: 1px solid alpha(white, 0.14);
+    box-shadow: none;
+}
+
+.pathbar button {
+    padding: 0 6px;
+    min-height: 24px;
+}
+
+.pathbar button.current {
+    font-weight: bold;
+}
+
+.side {
+    border-right: 1px solid alpha(white, 0.18);
+}
+
+.side list {
+    background: transparent;
+}
+
+.side-entry {
+    padding: 4px 10px;
+}
+
+.statusbar {
+    padding: 2px 6px;
+    opacity: 0.7;
+}
+
+/* ---- items ---------------------------------------------------------- */
+
+listview.itemview, gridview.itemview, columnview.itemview,
+columnview.itemview > listview {
+    background: transparent;
+}
+
+listview.itemview > row, gridview.itemview > child,
+columnview.itemview > listview > row {
+    margin: 1px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    outline: none;
+}
+
+listview.itemview > row:hover, gridview.itemview > child:hover,
+columnview.itemview > listview > row:hover {
+    background-color: alpha(white, 0.07);
+}
+
+listview.itemview > row:selected, gridview.itemview > child:selected,
+columnview.itemview > listview > row:selected {
+    border-color: alpha(white, 0.28);
+    background-color: alpha(white, 0.14);
+    color: #fff;
+}
+
+columnview.itemview > header > button {
+    background: transparent;
+    border: none;
+    font-weight: bold;
+}
+
+columnview.itemview > listview > row > cell {
+    padding: 0;
+}
+
+.itemrow, .cell {
+    padding: 4px 6px;
+}
+
+.itemrow .sub, .itemrow.sub {
+    opacity: 0.6;
+    font-size: smaller;
+}
+
+.marked {
+    background-color: alpha(white, 0.08);
+    box-shadow: inset 3px 0 0 alpha(white, 0.8);
+    border-radius: 6px;
+}
+
+.empty {
+    opacity: 0.55;
+}
+
+/* ---- bar ------------------------------------------------------------ */
+
+window.ntrm.bar.background {
+    background-color: #000;
+}
+
+window.bar .ntview {
+    padding: 0 4px;
+}
+
+/* `:: set gap=N': from edge to edge */
+window.bar .ntview.bare {
+    padding: 0;
+}
+
+.bar-item {
+    padding: 0 7px;
+}
+
+.bar-item:hover {
+    background: alpha(white, 0.12);
+}
+
+/* `:: set gap=N': the writer does the spacing */
+window.bar .flush .bar-item {
+    padding: 0;
+}
+
+/* the light reaches a little past the text, without moving anything */
+window.bar .flush .bar-item {
+    border-radius: 3px;
+}
+
+window.bar .flush .bar-item:hover {
+    background: alpha(white, 0.18);
+    box-shadow: 0 0 0 3px alpha(white, 0.18);
+}
+
+.bar-item.still:hover, window.bar .flush .bar-item.still:hover {
+    background: none;
+    box-shadow: none;
+}
+
+/* ---- text, preview, dialog, note ------------------------------------ */
+
+.textview, .textview text {
+    background: transparent;
+    color: inherit;
+}
+
+.preview {
+    padding-left: 6px;
+}
+
+.dialog {
+    padding: 16px 18px;
+    background-color: #151515;
+    border: 1px solid alpha(white, 0.25);
+    border-radius: 10px;
+    box-shadow: 0 4px 24px alpha(black, 0.7);
+}
+
+.note {
+    margin-bottom: 10px;
+    padding: 6px 14px;
+    background-color: #1c1c1c;
+    border: 1px solid alpha(white, 0.25);
+    border-radius: 14px;
+}
+
+.note.error {
+    background-color: #5a1414;
+}
+
+/* ---- inline elements ------------------------------------------------ */
+
+/* a menu in the terminal is part of it: the same black, no frame */
+.element {
+    background-color: #000;
+}
+
+vte-terminal {
+    padding: 0;
+}
+
+/* ---- what the GTK theme would colour ------------------------------- */
+
+window.ntrm entry selection, window.ntrm textview selection,
+window.ntrm label selection {
+    background-color: alpha(white, 0.3);
+    color: #fff;
+}
+
+window.ntrm entry:focus-within {
+    outline: 1px solid alpha(white, 0.4);
+    outline-offset: -1px;
+    border-color: transparent;
+}
+
+window.ntrm button:focus-visible, window.ntrm checkbutton:focus-visible,
+window.ntrm row:focus-visible, window.ntrm columnview:focus-visible {
+    outline-color: alpha(white, 0.5);
+}
+
+window.ntrm button.suggested-action {
+    background: alpha(white, 0.85);
+    color: #000;
+}
+
+window.ntrm button.suggested-action:hover {
+    background: #fff;
+}
+
+window.ntrm .side row:selected, window.ntrm popover row:selected {
+    background-color: alpha(white, 0.14);
+    color: #fff;
+}
+
+window.ntrm popover > contents {
+    background-color: #111;
+    border: 1px solid alpha(white, 0.25);
+}
+
+window.ntrm progressbar progress, window.ntrm scale highlight {
+    background-color: alpha(white, 0.75);
+}
+
+window.ntrm check:checked {
+    background: alpha(white, 0.85);
+    color: #000;
+}
+
+window.ntrm link {
+    color: #ddd;
+}
+
+/* the GTK theme gives a grey "view" background to the terminal widget */
+window.ntrm .terminal, window.ntrm vte-terminal {
+    background: transparent;
+}
+
+/* ---- file manager chrome --------------------------------------------- */
+
+.actionbar button.tool, .actionbar .pathbar button, .tasks button, .side button.eject {
+    min-height: 28px;
+    min-width: 28px;
+    padding: 0 6px;
+    border-radius: 8px;
+}
+
+.actionbar button.tool.active {
+    background-color: alpha(white, 0.12);
+}
+
+.pathbar {
+    background-color: alpha(white, 0.07);
+    border-radius: 8px;
+    min-height: 28px;
+}
+
+.pathbar button {
+    font-weight: normal;
+    opacity: 0.7;
+}
+
+.pathbar button.current {
+    opacity: 1;
+}
+
+.crumb-sep {
+    opacity: 0.35;
+}
+
+.side {
+    border-right: 1px solid alpha(white, 0.12);
+    margin-right: 0;
+    padding-right: 4px;
+}
+
+.side row {
+    border-radius: 8px;
+    margin: 1px 0;
+}
+
+.side row:hover {
+    background-color: alpha(white, 0.07);
+}
+
+.side-entry {
+    padding: 3px 8px;
+    min-height: 26px;
+}
+
+.side button.eject {
+    min-height: 22px;
+    min-width: 22px;
+    padding: 0;
+}
+
+.side separator, popover.menu separator {
+    margin: 4px 6px;
+    min-height: 1px;
+    background-color: alpha(white, 0.12);
+}
+
+popover.menu button {
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-weight: normal;
+}
+
+popover.menu .accel {
+    opacity: 0.45;
+    margin-left: 18px;
+}
+
+.statusbar {
+    border-top: 1px solid alpha(white, 0.09);
+    margin-top: 2px;
+}
+
+.tasks {
+    border-top: 1px solid alpha(white, 0.12);
+}
+
+.task {
+    padding: 6px 8px;
+}
+
+.sub {
+    opacity: 0.6;
+    font-size: smaller;
+}
+
+.rubber {
+    background-color: alpha(white, 0.10);
+    border: 1px solid alpha(white, 0.45);
+    border-radius: 3px;
+}
+
+.marked {
+    background-color: alpha(white, 0.18);
+    box-shadow: none;
+}
+
+columnview.itemview > listview > row > cell .marked {
+    border-radius: 0;
+}
+
+gridview.itemview .itemrow {
+    padding: 8px 4px;
+}
+
+columnview.itemview > header > button {
+    padding: 2px 10px;
+    opacity: 0.6;
+    font-weight: normal;
+}
+
+.empty image {
+    opacity: 0.6;
+}
+
+.dialog .title {
+    font-weight: bold;
+    font-size: larger;
+}
+
+.dialog list {
+    background: transparent;
+}
+
+.dialog list row {
+    padding: 4px 8px;
+    border-radius: 6px;
+}
+
+window.ntrm .dialog row:selected {
+    background-color: alpha(white, 0.16);
+    color: #fff;
+}
+
+.dialog button {
+    border-radius: 8px;
+    min-width: 64px;
+}
+
+/* a confirmation must fit a narrow pane, as the start menu's right one */
+.ntview.small .dialog { padding: 10px 8px; }
+.ntview.small .dialog button { min-width: 0; padding: 4px 10px; }
+
+window.ntrm .dialog button.destructive {
+    background: #c01c28;
+    color: #fff;
+}
+
+.note-action {
+    font-weight: bold;
+    min-height: 20px;
+}
+
+/* ---- grips, menu search, lists to the edge ---------------------------- */
+
+.grip {
+    min-width: 5px;
+    min-height: 5px;
+}
+
+.grip:hover {
+    background: alpha(white, 0.12);
+}
+
+popover.menu searchentry {
+    margin: 4px 4px 2px 4px;
+    min-width: 220px;
+}
+
+popover.menu button.current {
+    background: alpha(white, 0.14);
+}
+
+.ntview.flush-end {
+    padding-bottom: 0;
+}
+
+/* themes pad every box in a grid cell: not the one that holds the name */
+gridview.itemview > child box.itemtext {
+    margin: 0;
+    padding: 0;
+    border-spacing: 0;
+}
+
+gridview.itemview > child box.itemrow.beside {
+    margin: 0;
+    border-spacing: 0;
+}
+
+/* over the sidebar's border, from both sides of it */
+.grip.beside-side {
+    min-width: 7px;
+    margin: 0 -3px 0 -4px;
+}
+
+/* buttons pinned below the items, and the one the cursor is on */
+window.ntrm .footer { border-top: 1px solid alpha(currentColor, 0.16); padding: 4px; }
+window.ntrm .footer .foot button { padding: 6px 10px; }
+window.ntrm .footer .foot.current { background: alpha(currentColor, 0.16); border-radius: 6px; }
+window.ntrm .in-footer .itemview > :selected { background: none; }
+/* of two panes only the one with the keyboard shows its cursor */
+window.ntrm .ntview.pane:not(:focus-within) .itemview > :selected,
+window.ntrm .ntview.pane.in-footer .itemview > :selected {
+	background: none;
+	border-color: transparent;
+	box-shadow: none;
+}
+window.ntrm entry.search.navigating { caret-color: transparent; }
+
+/* a sidebar over the items of a small view */
+window.ntrm .drawer .scrim { background: alpha(black, 0.55); }
+window.ntrm .side.floating { background: #101010; }
+
+/* menu entries that ask before they act */
+window.ntrm popover.menu button.danger { color: #ff6b5e; }
+window.ntrm popover.menu button.danger:hover, window.ntrm popover.menu button.danger.current {
+	background: #b8372c;
+	color: #fff;
+}
+
+window.ntrm .ntview.small .actionbar button { min-width: 24px; padding-left: 3px; padding-right: 3px; }
+
+/* the sheet behind a menu on Wayland: a click on it closes the menu. Not fully
+   transparent: GTK gives an empty window no buffer, and then no clicks. */
+window.backdrop.background { background: rgba(0, 0, 0, 0.004); box-shadow: none; }
+
+
+/* a pane brought out over its neighbour in a narrow window */
+window.ntrm .ntview.folded { background: #101010; }
+window.ntrm box.scrim { background: alpha(black, 0.55); }

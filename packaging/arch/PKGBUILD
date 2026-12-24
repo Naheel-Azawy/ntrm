@@ -1,0 +1,31 @@
+# Maintainer: Naheel Azawy
+pkgname=ntrm
+pkgver=0.1
+pkgrel=1
+pkgdesc="Terminal, menus and small interfaces from one line protocol"
+arch=(x86_64 aarch64)
+license=(GPL-3.0-or-later)
+depends=(gtk4 vte4 libgee libx11 gtk4-layer-shell webkitgtk-6.0)
+makedepends=(vala wayland)
+checkdepends=(xorg-server-xvfb xdotool)
+optdepends=('tmux: inline elements in panes' 'wl-clipboard: clipboard for scripts on Wayland')
+source=()
+
+# Builds the source tree this file is in. It lives apart from the root on
+# purpose: makepkg's own src/ directory must never be the project's src/.
+#   cd packaging/arch
+#   BUILDDIR="$PWD/../../build/makepkg" PKGDEST="$PWD/../../build" makepkg
+build() {
+	cd "$startdir/../.."
+	make
+}
+
+check() {
+	cd "$startdir/../.."
+	make check
+}
+
+package() {
+	cd "$startdir/../.."
+	make PREFIX=/usr DESTDIR="$pkgdir" install
+}

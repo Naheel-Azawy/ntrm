@@ -1,0 +1,145 @@
+// Core tests: no display needed.
+int fails = 0;
+void check(bool ok, string what) {
+	if (!ok) { fails++; stderr.printf("FAIL %s\n", what); }
+}
+
+class Rec : Sink {
+	public StringBuilder log = new StringBuilder();
+	public override void item(string t) { log.append("i[" + t + "]"); }
+	public override void command(Cmd c, GenericArray<string>? b) {
+		log.append("c[" + c.name);
+		foreach (unowned string a in c.args.data) log.append(" " + a);
+		if (c.has("text")) log.append(" text=" + c.get("text"));
+		if (b != null) log.append(" block=%d".printf(b.length));
+		log.append("]");
+	}
+	public override void error(string m, int l) { log.append("e"); }
+}
+
+string run(string[] lines) {
+	var r = new Rec();
+	var p = new Parser(r);
+	foreach (var l in lines) p.feed(l);
+	return r.log.str;
+}
+
+string filt(Filter f, string s, int step = 0) {
+	var o = new ByteArray();
+	unowned uint8[] d = s.data;
+	int n = s.length;
+	if (step <= 0) step = n;
+	for (int i = 0; i < n; i += step) f.filter((uint8*) d + i, int.min(step, n - i), o);
+	uint8[] z = { 0 };
+	o.append(z);
+	return (string) o.data;
+}
+
+int main() {
+	check(run({ "a", "::b", ":: set x=1", "\\:: c", "\\\\d", ":: ", "x :: run=rm" }) ==
+		"i[a]i[::b]c[set]i[:: c]i[\\d]ei[x :: run=rm]", "item/command rule: " + run({ "a", "::b" }));
+	check(run({ ":: items <<E", ":: close", "\\x", "E", "z" }) == "i[:: close]i[\\x]i[z]", "items block");
+	check(run({ ":: menu m <<E", "Open", "E" }) == "c[menu m block=1]", "menu block");
+	check(run({ ":: note \"a \\\"b\\\" \\\\c\"" }) == "c[note a \"b\" \\c]", "quoting");
+	check(run({ ":: ask id text=\"x y\"" }) == "c[ask id text=x y]", "quoted value");
+	check(run({ ":: ask text=\"x", ":: ask a\"b" }) == "ee", "bad quotes");
+	check(run({ string.nfill(70000, 'a') }) == "e", "long line");
+
+	string perr;
+	var sc = Lex.command(":: set files multi", out perr);
+	check(sc.get("files") == "on" && sc.get("multi") == "on" && sc.args.length == 0, "bare setting words");
+	var mi = Invocation.parse({ "ntrm", "menu", "apps" });
+	check(mi.builtin == "apps" && mi.window, "menu apps");
+	var mp = Invocation.parse({ "ntrm", "menu", "power", "--inline", "--transparent" });
+	check(mp.builtin == "power" && !mp.window && mp.setting("solid") == "off" && mp.setting("size") == "", "menu power");
+
+	var argv = Lex.argv("mpv --fs=yes \"a b\" {}");
+	check(argv.length == 4 && argv[1] == "--fs=yes" && argv[2] == "a b", "argv");
+	var ex = Lex.expand(argv, "x; rm -rf /");
+	check(ex.length == 4 && ex[3] == "x; rm -rf /", "expand keeps one argument");
+	check(Lex.escape_item(":: close") == "\\:: close" && Lex.escape_item("::x") == "::x", "escape");
+
+	var e = new Event("accept").key("view", "main").key("query", "a b");
+	e.value("one").value("two\nlines");
+	check(e.to_string() == "accept 2 view=main query=\"a b\"\none\ntwo\\nlines\n", "event: " + e.to_string());
+	var er = new EventReader();
+	Event? back = null;
+	foreach (var l in e.to_string().split("\n")) { var x = er.feed(l); if (x != null) { back = x; break; } }
+	check(back != null && back.to_string() == e.to_string(), "event round trip");
+
+	// filter: our APC is removed and marked, others pass untouched
+	var f = new Filter();
+	check(filt(f, "a\x1b_ntrm;k;id;QQ==\x1b\\b") == "a\x1b[?6nb", "apc removed");
+	long r, c;
+	Action? a;
+	check(f.on_reply("\x1b[?3;5;1R".data, out a, out r, out c), "reply consumed");
+	check(a != null && a.kind == ActKind.MESSAGE && a.body == "k;id;QQ==" && r == 3 && c == 5, "apc action");
+	f = new Filter();
+	check(filt(f, "a\x1b_ntrm;k;id;QQ==\x1b\\b", 1) == "a\x1b[?6nb", "split reads");
+	f = new Filter();
+	string foreign = "x\x1b_Gfoo\x1b\\y\x1b]0;t\x07z\x1b_nt\x1b\\";
+	check(filt(f, foreign) == foreign, "foreign sequences pass");
+	f = new Filter();
+	check(filt(f, "\x1b_ntrm;a\x18" + "b") == "b", "CAN aborts");
+	f = new Filter();
+	check(filt(f, "\x1b[2J") == "\x1b[2J\x1b[?6n", "clear noticed");
+	f = new Filter();
+	filt(f, "\x1b[?6n");
+	check(!f.on_reply("\x1b[?1;1;1R".data, out a, out r, out c), "the child's own request");
+
+	check(Lex.one_line("a\n:: term run=x\r") == "a :: term run=x ", "one line stays one line");
+	// however the program words its own request, its answer goes back to it and
+	// ours is still ours
+	string[] look = { "\x1b[?6n", "\x1b[?06n", "\x1b[?0000006n", "\x1b[?6;1n", "\xc2\x9b?6n", "\x1b\r[?6n", "\x1b\x7f[?6n" };
+	foreach (var l in look) {
+		var lf = new Filter();
+		filt(lf, l + "\x1b[2J", 1);   // theirs, then one of ours
+		bool theirs = lf.on_reply("\x1b[?1;1;1R".data, out a, out r, out c);
+		bool ours = lf.on_reply("\x1b[?2;2;1R".data, out a, out r, out c);
+		check(!theirs && ours && r == 2, "look-alike request: " + l.escape(""));
+	}
+	var keep = new Filter();
+	check(filt(keep, "\x1b[6n\x1b[?25h") == "\x1b[6n\x1b[?25h", "other requests pass");
+
+	// random bytes through both parsers: no crash
+	var rnd = new Rand.with_seed(7);
+	string[] atoms = { "\x1b", "_", "ntrm;", "\\", "[", "?", "6", "n", "]", "\x18", ":: ", "\"", "=", "<<E", "E", " ", "set", "a", "\n", "é" };
+	for (int it = 0; it < 3000; it++) {
+		var s = new StringBuilder();
+		for (int k = rnd.int_range(1, 40); k > 0; k--) s.append(atoms[rnd.int_range(0, atoms.length)]);
+		var ff = new Filter();
+		filt(ff, s.str, rnd.int_range(1, 8));
+		run(s.str.split("\n"));
+	}
+
+	string[] av = { "ntrm", "exec --window sh", "/tmp/s" };
+	var inv = Invocation.parse(av);
+	check(inv.kind == Kind.EXEC && inv.window && inv.cmd.length == 2 && inv.cmd[0] == "sh", "shebang split");
+	av = { "ntrm", "menu", "--prompt=a b", "--multi", "--size=10x5" };
+	inv = Invocation.parse(av);
+	check(inv.setting("prompt") == "a b" && inv.setting("multi") == "on" && inv.setting("size") == "10x5", "options are settings");
+	av = { "ntrm", "menu", "--nope" };
+	check(Invocation.parse(av).error != null, "unknown option");
+
+	// an installed host finds its client in PREFIX/bin, not beside itself
+	try {
+		string root = DirUtils.make_tmp("ntrm-path-XXXXXX");
+		DirUtils.create_with_parents(root + "/bin", 0700);
+		DirUtils.create_with_parents(root + "/lib/ntrm", 0700);
+		FileUtils.set_contents(root + "/bin/ntrm", "");
+		FileUtils.chmod(root + "/bin/ntrm", 0700);
+		check(Runtime.client_path(root + "/lib/ntrm/ntrm-ui") == root + "/bin/ntrm", "installed client path");
+		check(Runtime.client_path(root + "/lib/ntrm/ntrm-ui (deleted)") == root + "/bin/ntrm", "replaced client path");
+		check(Runtime.client_path(root + "/bin/ntrm") == root + "/bin/ntrm", "own client path");
+		FileUtils.remove(root + "/bin/ntrm");
+		DirUtils.remove(root + "/bin");
+		DirUtils.remove(root + "/lib/ntrm");
+		DirUtils.remove(root + "/lib");
+		DirUtils.remove(root);
+	} catch (FileError e) {
+		check(false, "temporary directory");
+	}
+
+	print("%s: %d failure(s)\n", fails == 0 ? "ok  unit" : "FAIL unit", fails);
+	return fails == 0 ? 0 : 1;
+}

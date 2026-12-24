@@ -1,0 +1,925 @@
+.\" ntrm(1)
+.TH NTRM 1 "2026-12-23" "ntrm 0.1" "User Commands"
+.SH NAME
+ntrm \- terminal, menus, dialogs and small interfaces driven by one line protocol
+.SH SYNOPSIS
+.EX
+ntrm [\-\-key=value...] [\-e CMD...]
+ntrm term [\-\-key=value...] [\-e CMD...]
+ntrm menu [\-\-key=value...]
+ntrm menu apps|power|settings|start
+ntrm script [\-\-aux=FIFO] [\-\-key=value...]
+ntrm exec [\-\-window|\-\-inline] CMD...
+ntrm show [\-\-modal] [\-\-hold] [\-\-id=ID] [FILE...]
+ntrm ask TEXT [\-\-ok=L] [\-\-cancel=L] [\-\-input[=DEFAULT]]
+ntrm shell\-lib
+ntrm \-\-inside
+ntrm \-\-help | \-\-version
+.EE
+.SH DESCRIPTION
+.B ntrm
+is a terminal emulator (GTK 4 and VTE) that also draws lists, grids, tables,
+bars, images and dialogs. A program describes them with lines of text and
+receives events as lines of text.
+.PP
+Without a subcommand, a FIFO, socket or regular file on standard input selects
+script mode. A terminal, /dev/null or a closed standard input selects terminal
+mode.
+.PP
+In an
+.B ntrm
+terminal, and in tmux running in one, menus, dialogs, images and scripts appear
+below the cursor (\fIinline\fR). Elsewhere, or with
+.BR \-\-window ,
+they open a window. tmux requires version 3.3 or later and
+.B allow\-passthrough
+set to
+.B on
+or
+.BR all .
+.SH BEHAVIOUR
+.SS Window or inline
+.BR menu ", " script ", " exec ", " show " and " ask
+are inline inside an
+.B ntrm
+terminal and open a window elsewhere;
+.B \-\-window
+and
+.B \-\-inline
+decide. Settings that only a window has, such as
+.BR dock ,
+are an error inline.
+.SS Lifetime
+The end of input does not close a view, so a launcher written as a here\-document
+stays until the user acts. A view closes on acceptance or abort (unless
+.BR stay=on ),
+on
+.BR ":: close" ,
+or with its window.
+.B script
+ends when its last view closes.
+.B exec
+keeps its window or element until the command ends; after a view has closed, the
+next line from the command starts a new one, so one script can ask several
+questions in turn.
+.SS Scripts as programs
+A script can start with
+.B "#!/usr/bin/env \-S ntrm exec sh"
+or
+.BR "#!/usr/bin/ntrm exec sh" .
+.SS Inline elements
+An element whose program listens for events takes the keyboard and goes away
+when that program ends. One without a listener only displays. A click outside an
+element that has the keyboard dismisses it, unless
+.BR unfocus=keep .
+Ctrl+Shift+Esc always dismisses it. Elements are removed when the screen is
+cleared or reset, when their rows leave the scrollback and, for those made on
+the alternate screen, when it is left.
+.SS tmux
+Inline elements need tmux 3.3 or later with
+.B allow\-passthrough
+.B on
+or
+.BR all ;
+.B ntrm
+reports what is missing and changes no tmux option. An element belongs to its
+pane: it follows layout changes and is hidden while the pane is not on screen
+(another window, a zoomed pane, copy mode). An image printed with no listener is
+kept with the text of its pane. tmux inside tmux, and tmux over ssh, are not
+supported.
+.SH COMMANDS
+.TP
+.B term
+Start a terminal.
+.B \-e
+takes all following words as the command, so options must precede it.
+.TP
+.B menu
+Read items from standard input and print the chosen values, one per line.
+Input is never interpreted as protocol.
+.TP
+.B menu apps\fR, \fBmenu power\fR, \fBmenu settings\fR, \fBmenu start
+Built-in menus: applications; lock, sleep, restart, shutdown and logout;
+installed settings programs and the files of
+.BR ntrm ;
+and a start menu with programs, files, places and power actions. They print
+nothing.
+.TP
+.B script
+Read protocol from standard input and write events to standard output.
+.B \-\-aux=FIFO
+adds a second command stream for background jobs; it accepts single commands
+only, not data blocks.
+.TP
+.B exec
+Run CMD with its standard output connected as protocol input and its standard
+input as the event stream.
+.TP
+.B show
+Show images or text, from the named files or from standard input.
+With
+.BR \-\-hold ,
+the element takes no keys and stays until the command is ended; lines such as
+.B :: window pos=4,2 size=30x10
+on standard input then move it.
+With
+.BI \-\-tty= PATH
+the element is drawn in the
+.B ntrm
+terminal on PATH instead of the controlling terminal, at a
+.BR \-\-pos .
+An Emacs mode that uses both is installed as
+.BR ntrm\-mode.el .
+.TP
+.B ask
+Show a confirmation, or with
+.B \-\-input
+a text entry whose content is printed on acceptance.
+.TP
+.B shell\-lib
+Print the POSIX shell library (see SHELL LIBRARY).
+.TP
+.B \-\-inside
+Exit 0 inside an
+.B ntrm
+terminal and 1 elsewhere.
+.SH OPTIONS
+Every
+.BI \-\- key = value
+is the same key of the protocol commands
+.BR ":: set" ,
+.B ":: window"
+or
+.B ":: term"
+(see PROTOCOL). A key without a value means
+.BR on .
+An unknown key is an error. In addition:
+.TP
+.B \-\-window\fR, \fB\-\-inline
+Force a window, or require an inline element.
+.TP
+.B \-\-north \-\-south \-\-east \-\-west \-\-center
+Place a floating window; two sides give a corner.
+.TP
+.B \-\-transparent\fR, \fB\-\-solid
+Window background. Floating windows are transparent by default (with a
+compositor); terminals, docked bars and inline elements are solid.
+.TP
+.B \-\-css=\fISTR
+CSS file or string, laid over the style sheets.
+.TP
+.B \-\-nb=\fIC\fR, \fB\-\-nf=\fIC\fR, \fB\-\-sb=\fIC\fR, \fB\-\-sf=\fIC
+Normal background and foreground, selected background and foreground; any CSS
+color. They override the CSS. As in dmenu, \-nb, \-nf, \-sb and \-sf take the
+next word. These five belong to windows: a menu given one opens a window, and
+they are ignored with
+.BR \-\-inline .
+.TP
+.B \-\-modal\fR, \fB\-\-id=\fIID
+For
+.BR show .
+.TP
+.B \-\-ok=\fIL\fR, \fB\-\-cancel=\fIL\fR, \fB\-\-input\fR[=\fIDEFAULT\fR]
+For
+.BR ask .
+.PP
+On the command line
+.B \-\-cursor
+is the list cursor and
+.B \-\-cursor\-shape
+the terminal cursor.
+.SH PROTOCOL
+.SS Lexical rules
+Input is UTF\-8 text in lines ending with LF; a CR before the LF is removed. A
+line longer than 64 KiB is dropped with an
+.B error
+event.
+.PP
+A line that starts with
+.B ::
+followed by a space, or consists of
+.BR :: ,
+is a command. Every other line is an item whose text is the whole line. A line
+that begins with a backslash loses that one backslash and is an item.
+.PP
+A command is
+.B :: NAME
+followed by words. A word is positional or
+.IR key = value .
+A bare key means
+.IR key =on.
+A value is a word without spaces or quotes, or a string in double quotes in
+which \e" and \e\e are the only escapes. Identifiers (items, views, dialogs,
+menus, bindings) are 1 to 64 bytes of
+.BR [A\-Za\-z0\-9_.\-] .
+.PP
+Commands given as values
+.RB ( run= ", " preview= )
+are split into arguments by the same rules and run without a shell.
+.B {}
+is replaced by the item value; a word that is exactly
+.B {}
+becomes exactly one argument. The characters
+.B ~
+and
+.B $
+are not expanded. An unknown command or key produces an
+.B error
+event and is otherwise ignored.
+.PP
+Without
+.BR ":: view" ,
+lines go to the view
+.BR main ,
+which is shown on its first line.
+.SS Items
+.EX
+:: item TEXT [key=value...]
+:: items [list=NAME] <<SENTINEL
+any line, verbatim
+SENTINEL
+.EE
+.PP
+The writer chooses the sentinel. With
+.BR list= ,
+the block replaces all items at once; repeating the same name keeps unchanged
+items, the cursor and the scroll position.
+.TP
+.B id
+An item with the same id is replaced in place.
+.TP
+.B value
+What events report; default: the text.
+.TP
+.BR icon ", " sub ", " tip
+Icon name or absolute image path; a second line; a tooltip.
+.TP
+.BR run ", " confirm
+Command run on acceptance (the view then closes unless
+.BR stay=on );
+ask first, with
+.B on
+or the question.
+.TP
+.B at
+.BR left ", " center ", " right
+(bar),
+.B toolbar
+(button beside the search box) or
+.B footer
+(button below the items).
+.TP
+.BR menu ", " data
+The item's context menu, and the text that replaces
+.B {data}
+in it.
+.TP
+.BR when ", " show
+.BR idle " or " search :
+listed only without or with a query. Name of a view to put in place of this one.
+.TP
+.BR class ", " fg ", " bg
+Style class; colors as #rrggbb or #rrggbbaa.
+.TP
+.BR mark
+Starts marked (with
+.BR multi=on ).
+.TP
+.BR ellipsize ", " spacing ", " hover
+Bar items: cut long text; pixels between characters (0 to 64);
+.B off
+for no highlight under the pointer.
+.SS Commands
+.TP
+.B :: del ID... \fR, \fB:: clear
+Remove items, or all items of the view.
+.TP
+.B :: source KIND
+Fill from a native source:
+.B apps
+.RB [ recent=N ]
+.RB [ power=search ],
+.BR power ,
+.B places
+.RB [ bookmarks=N ],
+.B "dir PATH"
+.RB [ hidden ]
+.RB [ watch ],
+.B "file PATH"
+.RB [ follow ],
+.BR windows .
+.TP
+.B :: set key=value...
+View settings.
+.TP
+.B :: view NAME [key=value...]
+Create a hidden view and direct the following lines to it.
+.TP
+.B :: show NAME [at=left|right|up|down] [size=N%]
+Show a view in place of the current one, or beside it. With
+.BR narrow\-below=W ,
+a narrow window moves it underneath, or folds it away with
+.BR narrow=drawer .
+.TP
+.B :: hide NAME
+Remove a view from a split.
+.TP
+.B :: bind KEY ACTION [ARG]\fR, \fB:: unbind KEY\fR|\fBall
+Key bindings (see Bindings).
+.TP
+.B :: menu NAME <<S
+Define a popup menu. A line is LABEL, \- (separator), or ID, LABEL and options
+separated by tabs. Options:
+.BR key= ,
+.B do=ACTION ,
+.BR run= ,
+.BR confirm= ,
+.BR danger=off ,
+.BR icon= ,
+.BR checked=on ,
+.B when=
+(one, many, file, dir, ext:a;b).
+.TP
+.B :: popup NAME
+Open a menu at the cursor item.
+.TP
+.B :: side <<S
+Sidebar lines: TEXT, VALUE, ICON, SECTION,
+.BR eject ,
+separated by tabs; fields after TEXT are optional.
+.TP
+.B :: tool ID icon=N [side=end] [menu=M] [do=ACTION] [tip=T] [text=T]
+Header button; without
+.B do
+or
+.B menu
+it sends
+.BR emit .
+Also
+.BR enabled=off ,
+.BR active=on ,
+.BR when=narrow .
+.B :: tool ID remove
+removes it.
+.TP
+.B :: ask ID kind=confirm|input|choice|pick|log
+A dialog, answered by an
+.B answer
+event. Keys:
+.BR title= ,
+.BR text= ,
+.BR ok= ,
+.B cancel=
+(empty hides it),
+.B value=
+(default text),
+.B buttons="A|B"
+(answered as b1, b2),
+.BR danger ,
+.BR mono ,
+.BR wide ,
+.BR select=stem ,
+.BR free ,
+.BR file= ,
+.BR offset= .
+In
+.B text=
+the two characters \en are a line break. For
+.B choice
+the items of the view are the choices.
+.B :: ask ID close
+closes it.
+.TP
+.B :: note TEXT [kind=error] [id=ID action=LABEL] [timeout=MS]
+A short message; its button sends
+.BR "emit name=ID" .
+.TP
+.B :: progress ID text=T [detail=D] [value=0..1|\-1] [cancel=on]
+A running task;
+.B :: progress ID done
+removes it.
+.TP
+.B :: mark <<S\fR, \fB:: emit NAME
+Mark the listed values; send an
+.B emit
+event after the earlier commands.
+.TP
+.B :: clip copy|cut [files] <<S\fR, \fB:: clip get
+Write or request the clipboard.
+.TP
+.B :: watch PATH\fR, \fB:: unwatch PATH
+Report changes of a path.
+.TP
+.B :: window key=value...
+Frame settings.
+.TP
+.B :: term key=value...
+Terminal settings.
+.TP
+.B :: close
+Close the window or element.
+.B exec
+hides it until new content arrives.
+.SS View settings (:: set)
+.TP
+.B layout
+list (default), grid, table, bar, text, image, term, web.
+.TP
+.BR prompt ", " header ", " placeholder ", " query ", " empty
+Texts.
+.TP
+.B search
+fuzzy (default), exact, prefix, off. Off by default for bar, text, image, term
+and web.
+.TP
+.BR multi ", " cursor
+Multiple selection; initial cursor as an index or id:ID.
+.TP
+.B sort
+none, text or a column title, optionally followed by :desc.
+.TP
+.B group=dirs
+Folders before files.
+.TP
+.BR fields ", " label ", " value
+Split lines at
+.B tab
+or one character; field numbers shown and reported.
+.TP
+.B columns
+Table columns: "Title:FIELD[:num][:WIDTH] ..."; FIELD is a number or @size,
+@mtime, @type, @perm.
+.TP
+.BR files ", " base ", " thumbs
+Items are paths relative to
+.BR base ;
+thumbnails for images, video and PDF.
+.TP
+.BR preview ", " preview\-at ", " preview\-size ", " preview\-as
+Preview command; right, down or off; percent; text or term.
+A window narrower than
+.B preview\-below
+(560) shows the preview underneath or not at all.
+.TP
+.BR preview\-below ", " side\-below
+Widths below which the preview moves and the sidebar overlays the items.
+.TP
+.BR path ", " path\-home
+Clickable path crumbs and the directory shown as home.
+.TP
+.BR status ", " status\-right
+Status templates: %n listed, %t total, %m marked, %c current.
+.TP
+.BR side ", " side\-active
+Show or hide the sidebar; its selected value.
+.TP
+.BR menu ", " menu\-empty
+Context menus for items and for free space.
+.TP
+.BR ansi ", " run ", " stay
+Render SGR colors; permit
+.BR run= ;
+keep the view after acceptance.
+.TP
+.B report
+Comma list of optional events: focus, query.
+.TP
+.B remember=KEY
+Keep layout, sort, zoom, preview and sidebar per key.
+.TP
+.BR icon\-size ", " label\-width ", " label\-at ", " grid\-columns ", " max\-columns
+Grid and icon geometry;
+.B label\-at=right
+puts names beside icons.
+.TP
+.B empty\-icon\fR, \fBempty\-filtered
+Icon for an empty view; text when a filter matches nothing.
+.TP
+.BR search\-at ", " search\-command ", " search\-delay ", " search\-run
+Position of the search box (bottom); a command whose lines join the results
+({} is the query); its delay in ms (350); what a found line runs.
+.TP
+.B shell=PREFIX
+Enter with a search text beginning with PREFIX runs the rest with sh \-c, in a
+terminal that appears only if needed. The start menu uses $. Requires
+.BR run .
+.TP
+.BR history ", " closes ", " back ", " type\-to
+Remember what was started; closes=window; view that Esc returns to; view that
+receives typing.
+.TP
+.BR gap ", " symbol\-font ", " symbol\-pad
+Bars: pixels between items; font for Private Use Area characters; extra width.
+.SS Frame settings (:: window)
+.TP
+.BR title ", " class
+Window title; X11 class or Wayland application id.
+.TP
+.B size
+WxH pixels, W%xH% of the monitor, COLSxROWSc (terminal cells), or
+.B fit
+for either dimension. Inline: COLSxROWS cells.
+.TP
+.B pos
+center, cursor, X,Y. Inline: cursor, top, bottom, COL,ROW, or off (hidden).
+.TP
+.B place
+north, south, east, west, joined by a comma.
+.TP
+.BR float ", " dock ", " fullscreen
+Above other windows; top, bottom, left or right; the whole monitor.
+.TP
+.BR monitor ", " margin
+Monitor index or name; pixels, or X,Y.
+.TP
+.BR popup ", " lazy
+Terminals: close on Esc and loss of focus; show the window only if the program
+uses the alternate screen or waits for input.
+.TP
+.B unfocus
+close or keep.
+.TP
+.BR opacity ", " radius ", " solid ", " fg ", " bg
+Appearance.
+.B radius
+defaults to 10 and applies to floating windows.
+.TP
+.BR css ", " nb ", " nf ", " sb ", " sf
+CSS and colors (see OPTIONS).
+.TP
+.B on\-eof=close
+Close when the input ends.
+.TP
+.BR mode ", " modal ", " keep
+Inline only: float or replace; keys go to the element; leave a snapshot in the
+scrollback.
+.SS Terminal settings (:: term)
+.TP
+.B font
+For example "Monospace 12".
+.TP
+.B palette
+16 colors.
+.TP
+.BR cursor\-shape " (also " cursor )
+Cursor shape, for example block.
+.TP
+.B scrollback
+Lines kept.
+.TP
+.B bidi
+on reorders right-to-left text. Default off, for programs that reorder their own
+output.
+.TP
+.B trust
+keyed (default) or open (see Transport).
+.TP
+.B run=
+In a
+.B layout=term
+view: the command of that terminal; default $SHELL.
+.SS Bindings
+.EX
+:: bind ctrl\-j down
+:: bind ctrl\-o emit open
+.EE
+.PP
+Key names: enter esc tab up down left right home end page\-up page\-down del
+backspace menu space plus minus equal f1 to f12, a letter or digit, with the
+prefixes ctrl\-, alt\- and shift\- in that order; mouse\-1, mouse\-2, mouse\-3,
+mouse\-8, mouse\-9.
+.PP
+Actions: accept abort up down first last page\-up page\-down toggle toggle\-all
+toggle\-up toggle\-down clear\-selection search toggle\-search edit\-path
+context\-menu remove\-item sort COL sort\-reverse clear\-query preview\-up
+preview\-down toggle\-preview toggle\-side layout\-list layout\-grid
+layout\-table toggle\-layout zoom\-in zoom\-out zoom\-reset popup NAME emit NAME.
+.SS Events
+An event is a header line followed by exactly N value lines:
+.EX
+NAME N [key=value...]
+.EE
+.PP
+.B N
+is always present. Values are raw lines.
+.B ntrm menu
+prints only the accepted values.
+.TP
+.B accept
+Chosen or marked values. view, key, query.
+.TP
+.B abort
+view.
+.TP
+.B emit
+Marked or current values. name, view.
+.TP
+.B click
+An item without
+.BR run= .
+view, id, button.
+.TP
+.B menu
+Target items. name, entry, view.
+.TP
+.B answer
+Entered text or choice, if any. id, button (ok, cancel, b1...).
+.TP
+.B go
+A path or sidebar value. view, from (path, side, eject, bar, edit).
+.TP
+.B drop
+Dropped paths. view, target, action (copy, move).
+.TP
+.B clip
+Clipboard content. kind (text, files), mode.
+.TP
+.B cancel
+id of a progress task.
+.TP
+.BR focus ", " query
+Only if requested with
+.BR report= .
+.TP
+.BR changed ", " error ", " closed
+A watched path; a message with its line; the window or element has gone.
+.SS Transport of inline elements
+A program in an
+.B ntrm
+terminal creates an element with an APC sequence:
+.EX
+ESC _ ntrm;KEY;ID;BASE64 ESC \e
+.EE
+.PP
+ID names the element. BASE64 encodes protocol lines. In tmux the sequence is
+wrapped in the passthrough sequence (ESC Ptmux; ... ESC \e). The terminal
+removes these sequences from its output.
+.PP
+Each terminal has a directory
+.IR $XDG_RUNTIME_DIR/ntrm/PID\-N/ ,
+with a UNIX socket
+.B sock
+and a file
+.B key
+(mode 0600). The link
+.I $XDG_RUNTIME_DIR/ntrm/tty/pts\-M
+points to it. The client connects to the socket and sends
+.EX
+sub KEY ID TTY
+.EE
+.PP
+The terminal answers
+.B ok
+or
+.BR "err refused" .
+Events arrive on the socket and are never written into the terminal's input.
+Without
+.BR $XDG_RUNTIME_DIR ,
+the root is
+.IR /tmp/ntrm\-UID .
+.PP
+With
+.BR trust=keyed ,
+a sequence without the key is ignored. With
+.BR trust=open ,
+any output may create elements, including a file printed with
+.B cat
+or a remote host; such elements cannot run commands, read paths or use the
+clipboard.
+.SS Limits
+.EX
+line                        64 KiB
+APC message                 16 MiB
+items per view              1,000,000
+views per host              64
+elements per terminal       64
+element creations           20 per second per terminal
+nested terminals            4
+image                       64 MiB, 4096 pixels per side
+preview                     1 MiB, 5 s
+.EE
+.SH SHELL LIBRARY
+.EX
+eval "$(ntrm shell\-lib)"
+.EE
+.TP
+.B nt_quote STRING
+Print STRING as a quoted value.
+.TP
+.B nt_block CMD
+Print
+.BI ":: " CMD " <<SENT" \fR,
+standard input and SENT, with a random sentinel absent from the data.
+.TP
+.B nt_items
+.BR "nt_block items" .
+.TP
+.B nt_event
+Read one event into ev, ev_n, ev_vals and ev_KEY (for example ev_button).
+Returns non-zero at end of input.
+.TP
+.B nt_toggle_bidi
+Turn
+.B bidi
+of the current terminal on or off. The terminal cannot be queried: the state is
+kept in
+.B NT_BIDI
+of the calling shell and starts from the
+.I init
+file. It fails outside an
+.B ntrm
+terminal.
+.PP
+.BR nt_cmd ,
+.B nt_start
+and
+.B nt_stop
+keep one connection open for an interactive shell; the comments printed by
+.B ntrm shell\-lib
+describe them.
+.B NT_BIN
+names the
+.B ntrm
+program to run.
+.SH KEYS
+.SS Menus
+Enter accepts; Esc and Ctrl\-C abort; arrows, Ctrl\-P, Ctrl\-N and Page keys
+move; Tab marks (with
+.BR multi ,
+else moves down); Ctrl\-A marks all; typing searches; Menu or Shift\-F10 opens
+the context menu; Ctrl\-Plus, Ctrl\-Minus and Ctrl\-0 zoom; Shift\-Up and
+Shift\-Down scroll the preview; F9 toggles the sidebar.
+.SS Terminal
+.EX
+Ctrl+Shift+C / V          copy / paste
+Ctrl+Shift+H              copy as HTML
+Ctrl+Plus, Ctrl+Minus     zoom (also Ctrl+Shift+PageUp / PageDown)
+Ctrl+Equal                reset zoom
+Ctrl+Shift+O              cycle focus between terminal and elements
+Ctrl+Shift+Esc            dismiss an element
+.EE
+.SH ENVIRONMENT
+.TP
+.B NTRM
+Set in the programs of an
+.B ntrm
+terminal.
+.TP
+.B NTRM_PREVIEW
+Set to 1 for a text preview command. A first output line
+.B @@image PATH
+shows that image.
+.TP
+.B FONT_SIZE
+"Family:size=N"; the font.
+.TP
+.B NTRM_SEARCH_CMD
+Default: locate \-i \-b \-l 40 \-\- {}
+.TP
+.BR NTRM_OPEN_CMD ", " NTRM_FILES_CMD
+How found files and folders are opened; default fmz, else xdg\-open.
+.TP
+.B NTRM_BOOKMARKS_CMD
+Default: fmz \-\-bookmarks
+.TP
+.B NTRM_SETTINGS_CMD
+Default: ntrm menu settings
+.TP
+.BI NTRM_POWER_ NAME _CMD
+NAME is LOCK, SLEEP, HIBERNATE, RESTART, SHUTDOWN or LOGOUT.
+.TP
+.B NTRM_EDITOR
+Editor; default $EDITOR.
+.TP
+.BR NTRM_PKG_QUERY_CMD ", " NTRM_PKG_UNINSTALL_CMD
+Default: pacman \-Qo and sudo pacman \-R.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/ntrm/init
+Lines of
+.BR ":: term" ,
+.BR ":: window" ,
+.BR ":: set"
+and
+.BR ":: bind" ,
+applied at start.
+.TP
+.I $XDG_CONFIG_HOME/ntrm/style.css
+GTK style sheet.
+.TP
+.I $XDG_STATE_HOME/ntrm/
+Remembered view settings.
+.TP
+.I $XDG_CACHE_HOME/ntrm/history\-NAME
+Start history.
+.TP
+.I $XDG_RUNTIME_DIR/ntrm/
+Sockets and keys.
+.SH EXIT STATUS
+.TP
+.B 0
+Success:
+.B menu
+or
+.B ask
+accepted;
+.B \-\-inside
+is true.
+.TP
+.B 1
+Aborted or dismissed; not inside an
+.B ntrm
+terminal.
+.TP
+.B 2
+Usage error, or the environment cannot do what was asked.
+.TP
+.B 127
+A command could not be started.
+.TP
+.B 128+N
+Ended by signal N.
+.PP
+.B exec
+and
+.B term \-e
+return the status of the command.
+.B script
+returns the result of the last accept (0) or abort (1).
+.SH SECURITY
+Text that is only displayed cannot create elements in keyed mode. The key does
+not protect against other programs of the same user, which can read it. Protocol
+written by a script must not contain unescaped untrusted data: use a data block
+with a random sentinel (nt_items), prefix a backslash to a line, remove line
+breaks from values placed in a command, and set
+.B run=off
+for views of untrusted text. The web view runs without JavaScript or network
+access.
+.PP
+.BR run= ,
+.BR preview= ,
+desktop entries and thumbnailers are started without a shell, with their own
+process group and the original environment. A preview is limited to 5 s and
+1 MiB. Images must be regular files within the limits above, in PNG, JPEG, GIF,
+WebP, BMP or SVG format.
+.PP
+Remote programs over ssh have neither the key nor the socket and cannot create
+elements in keyed mode. Forwarding the socket and copying the key file to a
+trusted host is possible by hand;
+.B ntrm
+never does it.
+.SH EXAMPLES
+Choose a process and print its line:
+.EX
+ps \-eo pid,comm \-\-no\-headers | ntrm menu
+.EE
+.PP
+Confirm before removal:
+.EX
+ntrm ask \(aqDelete build/?\(aq \-\-ok=Delete && rm \-rf build
+.EE
+.PP
+A menu written as a script:
+.EX
+#!/usr/bin/env \-S ntrm exec sh
+eval "$(ntrm shell\-lib)"
+echo \(aq:: set run=off header="Files"\(aq
+ls | nt_items
+nt_event && [ "$ev" = accept ] && echo "$ev_vals" >&2
+.EE
+.PP
+A clock in a top bar:
+.EX
+while :; do
+    echo ":: item \e"$(date +%H:%M)\e" id=clock at=right"
+    sleep 20
+done | ntrm script \-\-dock=top \-\-size=100%x24 \-\-layout=bar
+.EE
+More are in examples/EXAMPLES.md of the source.
+.SH BUGS
+On Wayland, floating, placed and docked windows need layer\-shell. GNOME has
+none: menus are ordinary windows there, and
+.BR dock ,
+.B pos
+and
+.B place
+do nothing. The window list needs wlr\-foreign\-toplevel\-management (not GNOME,
+not KDE).
+.B pos=cursor
+is centred, a click on another monitor does not close a menu, and without
+.B monitor=
+a percentage size is taken from the first monitor.
+.PP
+Tested on Xvfb (with and without bspwm), headless and nested sway, and weston;
+not on real hardware, with a GPU renderer, fractional scaling, a touch screen,
+GNOME, KDE or Hyprland. Also not tested:
+.B keep=on
+for interactive elements, re\-attaching a tmux session from another
+.B ntrm
+window, examples/theme.lua and the PKGBUILD.
+.SH AUTHOR
+Naheel Azawy
+.SH SEE ALSO
+.BR tmux (1),
+.BR fzf (1).
+The protocol notes are in docs/PROTOCOL.md of the source.
