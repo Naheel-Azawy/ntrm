@@ -145,10 +145,29 @@ class IconLoader {
 	private Gee.HashMap<string, Gee.ArrayList<IconRequest>> waiting =
 		new Gee.HashMap<string, Gee.ArrayList<IconRequest>>();
 
+	~IconLoader() {
+		// the theme outlives us, and does not know that we are gone
+		if (this.theme_sig != 0) SignalHandler.disconnect(this.theme, this.theme_sig);
+	}
+
+	private void job_begins() {
+		this.active++;
+		this.busy = this;
+	}
+
+	// main thread; whoever calls this holds a reference
+	private void job_ended() {
+		if (--this.active == 0) this.busy = null;
+	}
+
 	public bool files = true;   // may an icon be a path, to be read?
 	private Gtk.IconTheme?           theme        = null;
 	private ThreadPool<IconFileJob>? pool         = null;
 	private int                      active       = 0;
+	// The workers do not hold a reference: this one lasts while any is at
+	// work, also when the view that asked has closed meanwhile
+	private IconLoader?              busy         = null;
+	private ulong                    theme_sig    = 0;
 	private bool                     tick_pending = false;
 	private uint                     reprio_id    = 0;
 
@@ -275,7 +294,7 @@ class IconLoader {
 	private void load_theme(IconRequest r) {
 		if (this.theme == null) {
 			this.theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default());
-			this.theme.changed.connect(() => this.cache.clear());
+			this.theme_sig = this.theme.changed.connect(() => this.cache.clear());
 		}
 
 		// the first name the theme has; a missing name shows nothing, so
@@ -316,13 +335,13 @@ class IconLoader {
 				return;
 			}
 		}
-		this.active++;
+		this.job_begins();
 		try {
 			var job = new IconFileJob(r.key, path, r.size * r.scale);
 			job.size = r.size;
 			this.pool.add(job);
 		} catch (ThreadError e) {
-			this.active--;
+			this.job_ended();
 			this.finish(r.key, null);
 		}
 	}
@@ -370,11 +389,11 @@ class IconLoader {
 		if (this.pool == null) return;
 		var job = new IconFileJob("", r.file, 0);
 		job.resolve = r;
-		this.active++;
+		this.job_begins();
 		try {
 			this.pool.add(job);
 		} catch (ThreadError e) {
-			this.active--;
+			this.job_ended();
 		}
 	}
 
@@ -405,8 +424,9 @@ class IconLoader {
 						"standard::content-type,standard::size,time::modified", FileQueryInfoFlags.NONE);
 					string ct = fi.get_content_type() ?? "";
 					int px = req.size * req.scale;
-					if (ct.has_prefix("image/") && fi.get_size() < 40 * 1024 * 1024) {
-						tb = fit_up(new Gdk.Pixbuf.from_file_at_size(job.path, px, px), px);
+					if (ct.has_prefix("image/")) {
+						var im = Images.decode(job.path, px, true, 40 * 1024 * 1024);
+						if (im != null) tb = fit_up(im, px);
 					} else if (ct.has_prefix("video/") || ct == "application/pdf") {
 						var mt = fi.get_modification_date_time();
 						var ext = mt == null ? null : ExternalThumb.get(job.path, ct, mt.to_unix(), px);
@@ -418,7 +438,7 @@ class IconLoader {
 				if (tb != null) {
 					string tkey = job.path + "|" + req.size.to_string();
 					GLib.Idle.add(() => {
-						this.active--;
+						this.job_ended();
 						var tp = paintable_for(tb, req.size);
 						this.thumb_put(tkey, tp);
 						var img = req.image();
@@ -431,7 +451,7 @@ class IconLoader {
 			}
 			string names = file_icon_names(job.path);
 			GLib.Idle.add(() => {
-				this.active--;
+				this.job_ended();
 				req.file = null;
 				req.icon = names;
 				if (names == "") {
@@ -446,15 +466,12 @@ class IconLoader {
 			return;
 		}
 		Gdk.Pixbuf? pb = null;
-		try {
-			pb = fit_up(new Gdk.Pixbuf.from_file_at_size(job.path, job.px, job.px), job.px);
-		} catch (Error e) {
-			pb = null;
-		}
+		var im = Images.decode(job.path, job.px, true, 40 * 1024 * 1024);
+		if (im != null) pb = fit_up(im, job.px);
 		string key = job.key;
 		int size = job.size;
 		GLib.Idle.add(() => {
-			this.active--;
+			this.job_ended();
 			this.finish(key, paintable_for(pb, size));
 			this.schedule();
 			return false;

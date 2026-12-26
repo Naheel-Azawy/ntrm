@@ -151,7 +151,7 @@ namespace Clip {
 	async string read_all(GLib.InputStream s) {
 		var sb = new StringBuilder();
 		try {
-			while (true) {
+			while (sb.len < 16 * 1024 * 1024) {
 				var b = yield s.read_bytes_async(4096, GLib.Priority.DEFAULT, null);
 				if (b.get_size() == 0) break;
 				sb.append_len((string) b.get_data(), (ssize_t) b.get_size());

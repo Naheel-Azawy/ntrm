@@ -146,7 +146,8 @@ class Relay {
 	// ---- lines to the terminal -----------------------------------------
 
 	// keeps frame keys for ourselves: the reservation must match them
-	private string? filter_line(string l) {
+	private string? filter_line(string raw) {
+		string l = Lex.strip_cr(raw);
 		if (this.sentinel != "") {
 			if (l == this.sentinel) this.sentinel = "";
 			return l;
@@ -158,9 +159,8 @@ class Relay {
 		string err;
 		var c = Lex.command(l, out err);
 		if (c == null) return l;
-		int last = c.args.length - 1;
-		if (last >= 0 && c.args[last].has_prefix("<<") && c.args[last].length > 2) {
-			this.sentinel = c.args[last].substring(2);
+		if (c.sentinel != "") {
+			this.sentinel = c.sentinel;
 			return l;
 		}
 		if (c.name != "window") return l;
@@ -277,8 +277,8 @@ class Relay {
 		Posix.ioctl(this.tty, Linux.Termios.TIOCGWINSZ, &ws);
 		cols = ws.ws_col > 0 ? ws.ws_col : 80;
 		rows = ws.ws_row > 0 ? ws.ws_row : 24;
-		cw = ws.ws_xpixel > 0 ? ws.ws_xpixel / cols : 9;
-		ch = ws.ws_ypixel > 0 ? ws.ws_ypixel / rows : 18;
+		cw = ws.ws_xpixel >= cols ? ws.ws_xpixel / cols : 9;
+		ch = ws.ws_ypixel >= rows ? ws.ws_ypixel / rows : 18;
 	}
 
 	private void element_size(out int w, out int h) {
@@ -288,8 +288,8 @@ class Relay {
 		h = int.max(10, rows * 2 / 5);
 		var p = this.size.split("x");
 		if (p.length == 2 && int.parse(p[0]) > 0 && int.parse(p[1]) > 0) {
-			w = p[0].has_suffix("%") ? cols * int.parse(p[0]) / 100 : int.parse(p[0]);
-			h = p[1].has_suffix("%") ? rows * int.parse(p[1]) / 100 : int.parse(p[1]);
+			w = p[0].has_suffix("%") ? cols * int.parse(p[0]).clamp(1, 100) / 100 : int.parse(p[0]);
+			h = p[1].has_suffix("%") ? rows * int.parse(p[1]).clamp(1, 100) / 100 : int.parse(p[1]);
 		} else if (this.inv.kind == Kind.ASK) {
 			h = 8;
 		} else if (this.inv.kind == Kind.SHOW && this.inv.files.length == 1) {
@@ -407,7 +407,10 @@ class Relay {
 				// "die with the parent" may then fire when the middle one exits
 				env, SpawnFlags.SEARCH_PATH | SpawnFlags.STDERR_TO_DEV_NULL | SpawnFlags.DO_NOT_REAP_CHILD,
 				child_setup, out this.follow_pid, out this.follow_in, out out_fd, null);
-			ChildWatch.add(this.follow_pid, (p, st) => Process.close_pid(p));
+			ChildWatch.add(this.follow_pid, (p, st) => {
+				Process.close_pid(p);
+				this.follow_pid = 0;   // the number may be another process's now
+			});
 		} catch (SpawnError e) {
 			return;
 		}
@@ -469,8 +472,8 @@ class Relay {
 		this.release();
 		if (this.follow_pid != 0) {
 			Posix.kill((Posix.pid_t) this.follow_pid, Posix.Signal.TERM);
-			this.follow.stop();
 		}
+		if (this.follow != null) this.follow.stop();
 		this.session.kill_child();
 		this.loop.quit();
 	}

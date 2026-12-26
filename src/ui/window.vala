@@ -11,6 +11,7 @@ class Frame : Gtk.Window, Host {
 	private HashTable<string, string> frame = new HashTable<string, string>(str_hash, str_equal);
 	private bool shown = false;
 	private bool was_active = false;
+	private bool watching_focus = false;
 	private bool quitting = false;
 	public int status = 0;
 
@@ -66,7 +67,7 @@ class Frame : Gtk.Window, Host {
 	private bool start_term() {
 		foreach (unowned string l in this.inv.preamble.data) {
 			string err;
-			var c = Lex.command(l, out err);
+			var c = Lex.command(l.make_valid(), out err);
 			if (c == null) continue;
 			if (c.name == "term") this.config.apply_term(c);
 			else if (c.name == "window") this.window_cmd(c);
@@ -105,6 +106,7 @@ class Frame : Gtk.Window, Host {
 	private bool floats() { return this.get_key("float", this.term == null || this.popup() ? "on" : "off") == "on"; }
 
 	private string round_class = "";
+	private Gtk.CssProvider? corners = null;
 
 	// `radius=N': rounded corners on floating windows, 0 for square ones.
 	// Without a compositor the corners would be black: they stay square
@@ -119,9 +121,11 @@ class Frame : Gtk.Window, Host {
 			(v == null || v.layout_name() != "bar");
 		if (r == 0 || !floating || !this.get_display().is_composited()) return;
 		this.round_class = "round-%d".printf(r);
-		var css = new Gtk.CssProvider();
-		css.load_from_string("window.ntrm.%s { border-radius: %dpx; }".printf(this.round_class, r));
-		css_add_provider(this.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+		if (this.corners == null) {
+			this.corners = new Gtk.CssProvider();
+			css_add_provider(this.get_display(), this.corners, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+		}
+		this.corners.load_from_string("window.ntrm.%s { border-radius: %dpx; }".printf(this.round_class, r));
 		this.add_css_class(this.round_class);
 		this.overflow = Gtk.Overflow.HIDDEN;   // the content is cut to the corners
 	}
@@ -305,7 +309,9 @@ class Frame : Gtk.Window, Host {
 				return false;
 			});
 		}
-		this.notify["is-active"].connect(this.active_changed);
+		// (a program can open its window many times)
+		if (!this.watching_focus) this.notify["is-active"].connect(this.active_changed);
+		this.watching_focus = true;
 		var v = this.screen == null ? null : this.screen.shown_view();
 		if (v != null) v.focus_view();
 	}

@@ -49,7 +49,8 @@ anything here is an item
 END
 ```
 
-The writer chooses the sentinel; the shell library chooses a random one.
+The writer chooses the sentinel; the shell library chooses a random one. Quoted,
+`"<<text"` is an ordinary value and starts no block.
 
 ### 5.3 Commands
 
@@ -232,7 +233,7 @@ Over ssh, remote programs have neither key nor socket and cannot create elements
 | views per host | 64 |
 | elements per terminal | 64 |
 | element creation rate | 20 per second per terminal |
-| nested terminal depth | 4 |
+| image file, pixels | 64 MiB, 1000 million in all (GIF: 25, WebP and BMP: 64); shown at most 4096 per side |
 | image file, pixels | 64 MiB, 4096 per side |
 | preview output, time | 1 MiB, 5 s |
 

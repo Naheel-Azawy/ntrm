@@ -2,18 +2,21 @@
 // No network, no new windows, no JavaScript; files come only from the view's
 // base directory, through the `ntrm:' scheme.
 
-private const string POLICY =
-	"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; " +
-	"img-src ntrm: data:; media-src ntrm: data:; font-src ntrm: data:; style-src ntrm: 'unsafe-inline'\">";
+// for the page and, as it is the view's own, for any file of the base
+// directory that the page leads to
+private const string POLICY = "default-src 'none'; img-src ntrm: data:; media-src ntrm: data:; " +
+	"font-src ntrm: data:; style-src ntrm: 'unsafe-inline'";
 
-private string? root = null;
 private WebKit.WebContext context_;
 private bool have_context = false;
 
 private void serve(WebKit.URISchemeRequest request) {
 	string rel = Uri.unescape_string(request.get_path()) ?? "";
-	string? real = Posix.realpath(Path.build_filename(root, rel));
-	if (real == null || !real.has_prefix(root + "/") || !FileUtils.test(real, FileTest.IS_REGULAR)) {
+	// each view has a base directory of its own
+	unowned WebKit.WebView? web = request.get_web_view();
+	string? root = web == null ? null : web.get_data<string>("ntrm-base");
+	string? real = root == null ? null : Posix.realpath(Path.build_filename(root, rel));
+	if (real == null || !real.has_prefix(root == "/" ? root : root + "/") || !FileUtils.test(real, FileTest.IS_REGULAR)) {
 		request.finish_error(new IOError.PERMISSION_DENIED("outside the base directory"));
 		return;
 	}
@@ -28,7 +31,6 @@ private void serve(WebKit.URISchemeRequest request) {
 
 [CCode (cname = "ntrm_web_new")]
 public Gtk.Widget ntrm_web_new(string base_dir) {
-	root = Posix.realpath(base_dir) ?? "/nonexistent";
 	if (!have_context) {
 		have_context = true;
 		context_ = new WebKit.WebContext();
@@ -39,7 +41,11 @@ public Gtk.Widget ntrm_web_new(string base_dir) {
 	session.set_proxy_settings(WebKit.NetworkProxyMode.CUSTOM,
 		new WebKit.NetworkProxySettings("http://127.0.0.1:9", null));
 
-	var web = (WebKit.WebView) Object.new(typeof(WebKit.WebView), "web-context", context_, "network-session", session);
+	var web = (WebKit.WebView) Object.new(typeof(WebKit.WebView), "web-context", context_, "network-session", session,
+		"default-content-security-policy", POLICY);
+	web.set_data<string>("ntrm-base", Posix.realpath(base_dir) ?? "/nonexistent");
+	// a view only shows: nothing is written to the disk
+	session.download_started.connect((d) => d.cancel());
 	var s = web.get_settings();
 	s.enable_javascript = false;
 	s.enable_webgl = false;
@@ -66,5 +72,5 @@ public Gtk.Widget ntrm_web_new(string base_dir) {
 
 [CCode (cname = "ntrm_web_load")]
 public void ntrm_web_load(Gtk.Widget web, string html) {
-	((WebKit.WebView) web).load_html(POLICY + html, "ntrm:///");
+	((WebKit.WebView) web).load_html(html, "ntrm:///");
 }

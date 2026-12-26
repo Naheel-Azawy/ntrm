@@ -16,6 +16,7 @@ namespace Limit {
 public class Cmd {
 	public string                    name = "";
 	public GenericArray<string>      args = new GenericArray<string>();
+	public string                    sentinel = "";   // `<<SENT': a data block follows
 	public HashTable<string, string> kv   = new HashTable<string, string>(str_hash, str_equal);
 
 	public string arg(int i, string def = "") {
@@ -138,6 +139,10 @@ namespace Lex {
 		return r;
 	}
 
+	public string strip_cr(string line) {
+		return line.has_suffix("\r") ? line.substring(0, line.length - 1) : line;
+	}
+
 	public bool is_command(string line) {
 		return line.has_prefix("::") && (line.length == 2 || line[2] == ' ' || line[2] == '\t');
 	}
@@ -170,12 +175,22 @@ namespace Lex {
 		}
 		var c = new Cmd();
 		c.name = words[0].val;
+		bool bare = false;   // the last positional word
 		for (int i = 1; i < words.length; i++) {
 			var w = words[i];
 			if (w.key != null) c.kv[w.key] = w.val;
 			// settings: a bare word is that key switched on
 			else if (!w.quoted && (c.name == "set" || c.name == "window" || c.name == "term")) c.kv[w.val] = "on";
-			else c.args.add(w.val);
+			else {
+				c.args.add(w.val);
+				bare = !w.quoted;
+			}
+		}
+		// quoted, it is text that happens to begin with `<<'
+		int last = c.args.length - 1;
+		if (bare && c.args[last].has_prefix("<<") && c.args[last].length > 2) {
+			c.sentinel = c.args[last].substring(2);
+			c.args.remove_index(last);
 		}
 		return c;
 	}
@@ -203,7 +218,7 @@ public class Parser {
 
 	public void feed(string raw) {
 		this.lineno++;
-		string line = raw.has_suffix("\r") ? raw.substring(0, raw.length - 1) : raw;
+		string line = Lex.strip_cr(raw);
 		if (line.length > Limit.LINE) {
 			this.sink.error("line too long", this.lineno);
 			return;
@@ -228,17 +243,14 @@ public class Parser {
 			return;
 		}
 		if (Lex.is_command(line)) {
-			// `<<SENT' is positional: take it out before the word rules
 			string err;
 			var c = Lex.command(line, out err);
 			if (c == null) {
 				this.sink.error(err, this.lineno);
 				return;
 			}
-			int last = c.args.length - 1;
-			if (last >= 0 && c.args[last].has_prefix("<<") && c.args[last].length > 2) {
-				this.sentinel    = c.args[last].substring(2);
-				c.args.remove_index(last);
+			if (c.sentinel != "") {
+				this.sentinel    = c.sentinel;
 				this.block_cmd   = c;
 				this.block       = new GenericArray<string>();
 				this.block_bytes = 0;

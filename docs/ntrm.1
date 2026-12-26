@@ -695,7 +695,7 @@ views per host              64
 elements per terminal       64
 element creations           20 per second per terminal
 nested terminals            4
-image                       64 MiB, 4096 pixels per side
+image                       64 MiB, 1000 million pixels (GIF: 25, WebP and BMP: 64), shown at 4096 per side
 preview                     1 MiB, 5 s
 .EE
 .SH SHELL LIBRARY
@@ -854,7 +854,9 @@ with a random sentinel (nt_items), prefix a backslash to a line, remove line
 breaks from values placed in a command, and set
 .B run=off
 for views of untrusted text. The web view runs without JavaScript or network
-access.
+access. Each view reads files of its own
+.B base
+directory only, and saves none.
 .PP
 .BR run= ,
 .BR preview= ,

@@ -146,7 +146,10 @@ namespace X11 {
 		if (xd == null || win.get_surface() == null) return;
 		var d = win.get_display();
 		int ox, oy, ow, oh;
+		// the frame around it is the manager's and may go at any moment
+		x11_trap_push(d);
 		x_outer(xd, (X.Window) x11_surface_xid(win.get_surface()), out ox, out oy, out ow, out oh);
+		x11_trap_pop(d);
 		if (ow <= 0) return;
 		int dx = 0, dy = 0;
 		if (east && (flush || ox + ow > right * scale)) dx = right * scale - (ox + ow);

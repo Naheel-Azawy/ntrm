@@ -101,6 +101,38 @@ int main() {
 	var keep = new Filter();
 	check(filt(keep, "\x1b[6n\x1b[?25h") == "\x1b[6n\x1b[?25h", "other requests pass");
 
+	// flow control: a marker fits after a whole character, never inside a
+	// sequence, and an unfinished sequence cannot pass on without end
+	var mk = new ByteArray();
+	var ff1 = new Filter();
+	filt(ff1, "漢");
+	check(ff1.mark(ActKind.FENCE, mk), "marker after a whole character");
+	filt(ff1, "\xe6\xbc");
+	check(!ff1.mark(ActKind.FENCE, mk), "none inside a character");
+	filt(ff1, "\xa2");
+	check(ff1.mark(ActKind.FENCE, mk), "and again after its last byte");
+	filt(ff1, "\x1b(");
+	check(!ff1.mark(ActKind.FENCE, mk), "none inside ESC ( B");
+	filt(ff1, "B");
+	check(ff1.mark(ActKind.FENCE, mk), "and again after it");
+	ff1 = new Filter();
+	check(filt(ff1, "\x1b[" + string.nfill(1000000, '0') + "m", 4096).length < 200000, "an endless sequence is cut");
+	check(filt(ff1, "x") == "x", "and what follows is not");
+	// U+0080 to U+009F are controls wherever they stand
+	foreach (var l in new string[] { "\x1b[\xc2\x85?6n", "\xc2\x90?6n\x1b\\", "\x1b]t\xc2\x9d?6n\x07", "\x1b[\xe6\xbc\xa2?6n" }) {
+		var lf = new Filter();
+		filt(lf, l + "\x1b[2J", 1);
+		check(lf.on_reply("\x1b[?2;2;1R".data, out a, out r, out c), "no request: " + l.escape(""));
+	}
+	// requests without the key do not get past the filter
+	var kf = new Filter();
+	kf.open = false;
+	kf.key = "k";
+	check(filt(kf, "a\x1b_ntrm;z;id;QQ==\x1b\\b") == "ab", "another key is dropped");
+	check(filt(kf, "a\x1b_ntrm;k;id;QQ==\x1b\\b") == "a\x1b[?6nb", "the right one is not");
+	string e1;
+	check(Lex.command(":: item \"<<x\"", out e1).sentinel == "" && Lex.command(":: items <<x", out e1).sentinel == "x", "a quoted << is text");
+
 	// random bytes through both parsers: no crash
 	var rnd = new Rand.with_seed(7);
 	string[] atoms = { "\x1b", "_", "ntrm;", "\\", "[", "?", "6", "n", "]", "\x18", ":: ", "\"", "=", "<<E", "E", " ", "set", "a", "\n", "é" };

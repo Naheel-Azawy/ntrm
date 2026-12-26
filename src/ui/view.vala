@@ -1497,6 +1497,7 @@ class View : Gtk.Box {
 	}
 
 	public void focus_view() {
+		if (this.get_root() == null) return;   // not on screen
 		if (this.dialog != null) this.dialog.focus_it();
 		else if (this.layout_name() == "term" && this.layout != null) this.layout.widget.grab_focus();
 		else if (this.entry.visible) this.entry.grab_focus_without_selecting();

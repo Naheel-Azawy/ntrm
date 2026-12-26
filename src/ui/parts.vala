@@ -97,13 +97,18 @@ class Preview : Gtk.Box {
 		ansi_append(this.tv.buffer, s);
 	}
 
+	private ImageJob? image = null;   // still being decoded
+
 	private void set_image(string path) {
 		if (this.pic == null) {
 			this.pic = new Gtk.Picture();
 			this.pic.can_shrink = true;
 			this.pic.content_fit = Gtk.ContentFit.CONTAIN;
 		}
-		this.pic.paintable = ImageLayout.load(path);
+		this.pic.paintable = null;
+		this.image = Images.load(path, (pb) => {
+			this.pic.paintable = pb == null ? null : texture_from_pixbuf(pb);
+		});
 		this.sw.child = this.pic;
 	}
 
@@ -113,6 +118,8 @@ class Preview : Gtk.Box {
 	}
 
 	private void stop_proc() {
+		if (this.image != null) this.image.cancel.cancel();
+		this.image = null;
 		if (this.cancel != null) this.cancel.cancel();
 		if (this.proc != null) this.proc.force_exit();
 		if (this.timeout_id != 0) Source.remove(this.timeout_id);

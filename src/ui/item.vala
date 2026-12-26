@@ -133,9 +133,9 @@ namespace Match {
 		string t = smart_case ? text : text.down();
 		if (mode == "exact") {
 			int p = t.index_of(q);
-			return p < 0 ? -1 : 10000 - p;
+			return p < 0 ? -1 : int.max(0, 10000 - p);
 		}
-		if (mode == "prefix") return t.has_prefix(q) ? 10000 - t.length : -1;
+		if (mode == "prefix") return t.has_prefix(q) ? int.max(0, 10000 - t.length) : -1;
 		int total = 0;
 		foreach (var part in q.split(" ")) {
 			if (part == "") continue;

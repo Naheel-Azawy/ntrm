@@ -308,6 +308,23 @@ TP=$!
 waitfile hold.out
 check show-hold "0 0 0" "$(cat hold.out 2>/dev/null)"
 wait $TP
+# a small file that unpacks to 1.2 GB is shown, in little memory
+if [ -z "$WL" ] && command -v python3 >/dev/null; then
+	python3 - >bomb.png <<'S'
+import sys, zlib, struct
+def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+n = 20000
+z = zlib.compressobj()
+d = b"".join(z.compress(bytes(1 + 3 * n)) for _ in range(n)) + z.flush()
+sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0)) + chunk(b"IDAT", d) + chunk(b"IEND", b""))
+S
+	timeout 30 ntrm show --window bomb.png >/dev/null 2>&1 &
+	TP=$!
+	win; sleep 6
+	peak=$(awk '/VmHWM/ { print int($2 / 1024) }' "/proc/$(pgrep -nx ntrm-ui)/status")
+	check image-bomb small "$([ "${peak:-9999}" -lt 400 ] && echo small || echo "$peak MB")"
+	kill $TP; wait $TP 2>/dev/null
+fi
 if command -v emacs >/dev/null; then
 	cp "$ROOT/extras/plugins/emacs/ntrm-mode.el" .
 	check emacs-compiles "0 0" "$(emacs -Q --batch -f batch-byte-compile ntrm-mode.el >elc.log 2>&1; echo "$? $(grep -c -E 'Warning|Error' elc.log)")"

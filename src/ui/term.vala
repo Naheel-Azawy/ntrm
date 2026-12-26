@@ -21,7 +21,7 @@ class Vterm : Vte.Terminal {
 class Subscriber : Object {
 	private unowned TermSurface surface;
 	private int fd;
-	private LineReader reader;
+	private LineReader? reader;
 	public Writer writer;
 	public string id = "";
 
@@ -53,6 +53,11 @@ class Subscriber : Object {
 	public void close() {
 		this.reader.stop();
 		this.writer.close();
+	}
+
+	// the reader's callbacks hold this object: let go once none is running
+	public void forget() {
+		this.reader = null;
 	}
 }
 
@@ -102,6 +107,10 @@ class Element : Gtk.Box, Host {
 		this.overflow = Gtk.Overflow.HIDDEN;
 		this.screen = new Stage(this, surface.config);
 		this.append(this.screen);
+	}
+
+	~Element() {
+		this.screen.orphan();
 	}
 
 	// used only once anchored (no layout manager): the screen keeps its size
@@ -216,7 +225,14 @@ class Element : Gtk.Box, Host {
 
 public class TermSurface : Gtk.Box {
 	private const int  BUF = 65536;
+	// flow control: a marker after every FENCE_BYTES, reading stops while
+	// FENCES of them are unanswered. VTE answers once per frame, so waiting
+	// for each one would cap output at FENCE_BYTES per frame. What is queued
+	// is drawn in one piece, so a program that owns the screen and redraws it
+	// gets a shorter queue: more frames, less throughput.
 	private const uint FENCE_BYTES = 256 * 1024;
+	private const uint FENCES = 8;
+	private const uint FENCES_FULL_SCREEN = 2;
 	private const long MAX_WALK = 2000;
 	private static int seq = 0;
 
@@ -242,6 +258,7 @@ public class TermSurface : Gtk.Box {
 	private bool paused = false;
 	private uint fence_id = 0;
 	private size_t since_fence = 0;
+	private uint fences = 0;         // unanswered
 	private long last_cols = 0;
 	private long last_rows = 0;
 	private long last_cw = 0;
@@ -422,6 +439,7 @@ public class TermSurface : Gtk.Box {
 
 	private void apply_config() {
 		var c = this.config;
+		this.filter.open = c.trust_open;
 		var font = Pango.FontDescription.from_string(c.font);
 		if (this.arabic) {
 			arabic_fonts(this.vte, c.font);
@@ -535,6 +553,9 @@ public class TermSurface : Gtk.Box {
 		for (int i = 0; i < 8 && !this.paused; ++i) {
 			var n = Posix.read(this.fd, this.rd_buf, this.rd_buf.length);
 			if (n > 0) {
+				// what is read counts, not what is passed on: a request is
+				// held in full until its turn comes
+				this.since_fence += n;
 				// VTE's pty is in packet mode: every read starts with a header
 				// byte; non-zero headers are control packets
 				if (this.rd_buf[0] == 0 && n > 1 && this.hidden) this.watch_output((uint8*) this.rd_buf + 1, (size_t) n - 1);
@@ -560,18 +581,20 @@ public class TermSurface : Gtk.Box {
 			this.apply_config();
 		}
 		this.vte.feed(this.out_buf.data);
-		this.since_fence += this.out_buf.len;
 		this.out_buf.set_size(0);
 	}
 
 	// VTE's feed() queue is unbounded: stop reading until it has caught up
 	private void check_fence() {
-		if (this.paused || this.since_fence + this.out_buf.len < FENCE_BYTES) return;
+		if (this.paused || this.since_fence < FENCE_BYTES) return;
 		if (!this.filter.mark(ActKind.FENCE, this.out_buf)) return;
-		this.paused = true;
 		this.since_fence = 0;
+		if (++this.fences < (this.alt_active ? FENCES_FULL_SCREEN : FENCES)) return;
+		this.paused = true;
+		// should an answer get lost, go on anyway
 		this.fence_id = Timeout.add(2000, () => {
 			this.fence_id = 0;
+			this.fences = 0;
 			this.resume_read();
 			return false;
 		});
@@ -588,6 +611,7 @@ public class TermSurface : Gtk.Box {
 
 	// keyboard input, pastes and VTE's own replies
 	private void on_commit(string text, uint size) {
+		if (this.dead) return;
 		unowned uint8[] d = (uint8[]) text;
 		d.length = (int) size;
 		Action? a;
@@ -647,6 +671,7 @@ public class TermSurface : Gtk.Box {
 	private void serve() {
 		if (this.tty == "") return;
 		this.key = Runtime.new_key();
+		this.filter.key = this.key;
 		this.dir = Runtime.create(seq++, this.tty, this.key);
 		if (this.dir == null) return;
 		this.listen_fd = Sys.listen(this.dir + "/sock");
@@ -694,6 +719,7 @@ public class TermSurface : Gtk.Box {
 		// the object must outlive the callback we are in
 		Idle.add(() => {
 			this.subs.remove(s);
+			s.forget();
 			if (id != "" && !this.has_subscriber(id)) {
 				var e = this.find(id);
 				// its program is gone: a modal element goes too
@@ -731,6 +757,7 @@ public class TermSurface : Gtk.Box {
 
 		switch (a.kind) {
 		case ActKind.FENCE:
+			if (this.fences > 0) this.fences--;
 			this.resume_read();
 			break;
 		case ActKind.MESSAGE:
@@ -970,7 +997,7 @@ public class TermSurface : Gtk.Box {
 				y = (rows - h) * ch;
 			} else if (p.length == 2) {
 				col = int.parse(p[0]);
-				y = int.parse(p[1]) * ch;
+				y = int.parse(p[1]).clamp(-10000, 10000) * ch;
 			} else {
 				y = (int) Math.round((e.row - this.view_top()) * ch);
 			}
@@ -993,10 +1020,17 @@ public class TermSurface : Gtk.Box {
 
 	// ---- rewrap (gtrm): keep elements on their logical line -------------
 
+	// asked for the same rows once per element: kept during one pass
+	private HashTable<int64?, bool> wrapped = new HashTable<int64?, bool>(int64_hash, int64_equal);
+
 	private bool soft_wrapped(long row) {
+		bool known;
+		if (this.wrapped.lookup_extended(row, null, out known)) return known;
 		size_t len;
 		var t = this.vte.get_text_range_format(Vte.Format.TEXT, row, 0, row + 1, 0, out len);
-		return t != null && !t.has_suffix("\n");
+		bool on = t != null && !t.has_suffix("\n");
+		this.wrapped[row] = on;
+		return on;
 	}
 
 	private long line_start(long row) {
@@ -1015,6 +1049,7 @@ public class TermSurface : Gtk.Box {
 		this.rs_cols = this.vte.get_column_count();
 		this.rs_rows = this.vte.get_row_count();
 		if (this.elements.length == 0 || this.alt_active) return;
+		this.wrapped.remove_all();
 		long ccol, crow;
 		this.vte.get_cursor_position(out ccol, out crow);
 		long cs = this.line_start(crow);
@@ -1032,6 +1067,7 @@ public class TermSurface : Gtk.Box {
 			e.offset = e.col + (e.row - ls) * this.rs_cols;
 			e.anchored = true;
 		}
+		this.wrapped.remove_all();
 	}
 
 	internal void after_resize() {
@@ -1057,6 +1093,7 @@ public class TermSurface : Gtk.Box {
 				e.row = s + dr;
 				e.col = (e.offset - dr * cols).clamp(0, cols - 1);
 			}
+			this.wrapped.remove_all();
 		}
 		// hidden until VTE reports where the screen now starts
 		this.stale = true;
@@ -1137,7 +1174,10 @@ public class TermSurface : Gtk.Box {
 		if (this.dead) return;
 		this.dead = true;
 		if (this.config_sig != 0) SignalHandler.disconnect(this.config, this.config_sig);
-		for (int i = this.elements.length - 1; i >= 0; i--) this.elements[i].screen.close_all();
+		for (int i = this.elements.length - 1; i >= 0; i--) {
+			this.elements[i].screen.close_all();
+			this.elements[i].screen.orphan();
+		}
 		for (int i = 0; i < this.subs.length; i++) {
 			this.subs[i].writer.write("closed 0\n@dismissed 0\n@empty 0\n");
 			this.subs[i].writer.flush();

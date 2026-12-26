@@ -102,7 +102,10 @@ public class Session {
 		Sys.cloexec(fd);
 		this.aux = new LineReader(fd, (l) => {
 			// single commands only: a block here could not be kept apart
-			if (!Lex.is_command(l) || l.contains("<<")) return;
+			if (!Lex.is_command(l)) return;
+			string err;
+			var c = Lex.command(l, out err);
+			if (c == null || c.sentinel != "") return;
 			if (this.block_end != "") this.held.add(l);
 			else this.line(l);
 		}, () => {});
@@ -110,7 +113,8 @@ public class Session {
 	}
 
 	// watches the main input for `<<SENT' blocks
-	private void main_line(string l) {
+	private void main_line(string raw) {
+		string l = Lex.strip_cr(raw);
 		bool closed = false;
 		if (this.block_end != "") {
 			if (l == this.block_end) {
@@ -118,8 +122,9 @@ public class Session {
 				closed = true;
 			}
 		} else if (Lex.is_command(l)) {
-			int at = l.last_index_of(" <<");
-			if (at >= 0 && at + 3 < l.length && Lex.valid_id(l.substring(at + 3))) this.block_end = l.substring(at + 3);
+			string err;
+			var c = Lex.command(l, out err);
+			if (c != null) this.block_end = c.sentinel;
 		}
 		this.line(l);
 		if (closed) {
@@ -130,7 +135,7 @@ public class Session {
 
 	private void read_fd(int fd, bool verbatim) {
 		this.reader = new LineReader(fd, (l) => {
-			if (verbatim) this.line(Lex.escape_item(l.has_suffix("\r") ? l.substring(0, l.length - 1) : l));
+			if (verbatim) this.line(Lex.escape_item(Lex.strip_cr(l)));
 			else this.main_line(l);
 		}, () => this.input_end());
 	}

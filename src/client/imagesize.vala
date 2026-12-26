@@ -16,7 +16,9 @@ bool image_size(string path, out int w, out int h) {
 		h = b[8] | b[9] << 8;
 	} else if (b[0] == 'B' && b[1] == 'M') {
 		w = b[18] | b[19] << 8 | b[20] << 16;
-		h = b[22] | b[23] << 8 | b[24] << 16;
+		// (below zero: the rows go from the top down)
+		h = (int) (b[22] | b[23] << 8 | b[24] << 16 | (uint) b[25] << 24);
+		if (h < 0) h = h == int.MIN ? 0 : -h;
 	} else if (b[0] == 'R' && b[1] == 'I' && b[8] == 'W' && b[9] == 'E') {
 		if (b[15] == 'X') {
 			w = 1 + (b[24] | b[25] << 8 | b[26] << 16);

@@ -22,16 +22,26 @@ public class Filter {
 	private const string MARKER     = "\x1b[?6n";
 	private const string APC_PREFIX = "ntrm;";
 	private const uint   CSI_MAX    = 64;
+	// what an unfinished sequence may pass on. No marker fits inside one, so
+	// without a limit flow control could be avoided by never ending it
+	private const size_t HELD_CSI   = 64 * 1024;
+	private const size_t HELD_STR   = Limit.APC;
 
-	private enum S { GROUND, ESC, CSI, STR, STR_ESC, APC_PFX, APC, APC_ESC }
+	private enum S { GROUND, ESC, INT, CSI, STR, STR_ESC, APC_PFX, APC, APC_ESC }
 
 	private S         ps         = S.GROUND;
 	private ByteArray seq        = new ByteArray();
 	private bool      apc_over   = false;
-	private bool      last_ascii = true;
+	private int       missing    = 0;       // bytes the last character still lacks
+	private size_t    held       = 0;       // passed on since the sequence began
+	private bool      osc        = false;   // the string is an OSC: BEL ends it too
 	private bool      after_c2   = false;   // the last byte of text began a C1 control
 	private ByteArray? o         = null;
 	private Queue<Action> pending = new Queue<Action>();
+
+	// Requests without KEY are dropped unread, unless anyone may send them
+	public string key  = "";
+	public bool   open = true;
 
 	// Passes the child's output through; what VTE should see is appended.
 	public void filter(uint8* p, size_t n, ByteArray out_buf) {
@@ -42,7 +52,7 @@ public class Filter {
 
 	// a marker may be injected without splitting a sequence or character
 	public bool at_boundary() {
-		return this.ps == S.GROUND && this.last_ascii;
+		return this.ps == S.GROUND && this.missing == 0;
 	}
 
 	// appends a marker for `kind' if possible
@@ -91,23 +101,59 @@ public class Filter {
 		unowned uint8[] s = (uint8[]) p;
 		s.length = (int) n;
 		this.o.append(s);
-		this.last_ascii = p[n - 1] < 0x80;
+		// is the last character whole? Its first byte says how long it is
+		size_t back = 0;
+		while (back < n && back < 4 && (p[n - 1 - back] & 0xc0) == 0x80) ++back;
+		if (back < n && back < 4) {
+			uint8 lead = p[n - 1 - back];
+			int len = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+			this.missing = int.max(0, len - 1 - (int) back);
+		} else {
+			this.missing = back < 4 ? int.max(0, this.missing - (int) back) : 0;
+		}
+	}
+
+	// part of a sequence; past the limit only its last byte still matters
+	private void inside(uint8* p, size_t n, bool ended, size_t limit) {
+		if (this.held < limit) this.bytes(p, n);
+		else if (ended) this.bytes(p + n - 1, 1);
+		this.held = ended ? 0 : this.held + n;
+	}
+
+	// no array literal: it would be allocated and freed for every byte
+	private static void push(ByteArray a, uint8 c) {
+		unowned uint8[] b = (uint8[]) (&c);
+		b.length = 1;
+		a.append(b);
 	}
 
 	private void one(uint8 c) {
-		uint8[] b = { c };
-		this.o.append(b);
-		this.last_ascii = c < 0x80;
+		push(this.o, c);
+		this.missing = 0;   // never called with part of a character
 	}
 
 	private void str(string s) {
 		this.o.append(s.data);
-		this.last_ascii = true;
+		this.missing = 0;
 	}
 
 	private void act(Action a) {
 		this.pending.push_tail(a);
 		this.str(MARKER);
+	}
+
+	// U+0080 to U+009F, in UTF-8 C2 and that byte: to VTE a control wherever it
+	// stands. These begin a sequence, the others end the one they are in
+	private static bool starts(uint8 c1) {
+		return c1 == 0x90 || c1 == 0x98 || c1 == 0x9b || c1 == 0x9d || c1 == 0x9e || c1 == 0x9f;
+	}
+
+	private void control(uint8 c1) {
+		this.after_c2 = false;
+		this.held = 0;
+		this.osc = c1 == 0x9d;
+		this.seq.set_size(0);
+		this.ps = c1 == 0x9b ? S.CSI : starts(c1) ? S.STR : S.GROUND;
 	}
 
 	private void parse(uint8* p, size_t n) {
@@ -118,20 +164,25 @@ public class Filter {
 
 			case S.GROUND: {
 				size_t j = i;
-				bool c1_csi = false;
-				while (j < n && p[j] != 0x1b) {
-					// U+009B is CSI as well, to VTE
-					c1_csi = this.after_c2 && p[j] == 0x9b;
-					this.after_c2 = p[j] == 0xc2;
+				uint8 c1 = 0;
+				while (j < n) {
+					uint8 x = p[j];
+					if (x == 0x1b) break;
 					++j;
-					if (c1_csi) break;
+					if (x >= 0x90 && x <= 0x9f && starts(x) && (j - 1 > i ? p[j - 2] == 0xc2 : this.after_c2)) {
+						c1 = x;
+						break;
+					}
 				}
-				if (j > i) this.bytes(p + i, j - i);
-				if (c1_csi) {
-					this.seq.set_size(0);
-					this.ps = S.CSI;
+				if (j > i) {
+					this.after_c2 = p[j - 1] == 0xc2;
+					this.bytes(p + i, j - i);
+				}
+				if (c1 != 0) {
+					this.control(c1);
 				} else if (j < n) {
 					this.after_c2 = false;
+					this.held = 0;
 					this.ps = S.ESC;
 					++j;
 				}
@@ -140,17 +191,27 @@ public class Filter {
 			}
 
 			case S.ESC:
+				if (c >= 0x80) {
+					// ends it, and may be a control itself
+					this.one(0x1b);
+					this.ps = S.GROUND;
+					break;
+				}
 				++i;
 				if (c == '_') {
 					this.seq.set_size(0);
 					this.ps = S.APC_PFX;
 				} else if (c == '[') {
 					this.str("\x1b[");
+					this.held = 0;
 					this.seq.set_size(0);
 					this.ps = S.CSI;
 				} else if (c == ']' || c == 'P' || c == 'X' || c == '^') {
 					this.one(0x1b);
 					this.one(c);
+					this.osc = c == ']';
+					this.held = 0;
+					this.after_c2 = false;
 					this.ps = S.STR;
 				} else if (c == 'c') {
 					this.one(0x1b);
@@ -161,43 +222,79 @@ public class Filter {
 					this.one(0x1b);
 				} else if ((c < 0x20 && c != 0x18 && c != 0x1a) || c == 0x7f) {
 					// VTE runs a control here and goes on with the sequence
-					this.one(c);
+					this.inside(&c, 1, false, HELD_CSI);
 				} else {
 					this.one(0x1b);
 					this.one(c);
-					this.ps = S.GROUND;
+					// `ESC ( B' and its kind: the final byte is still to come
+					this.ps = c >= 0x20 && c <= 0x2f ? S.INT : S.GROUND;
 				}
 				break;
 
-			case S.CSI:
-				if (c == 0x1b) {
-					this.ps = S.GROUND; // aborted, reprocess ESC
-				} else {
-					++i;
-					this.one(c);
-					if (c >= 0x40 && c <= 0x7e) {
-						this.ps = S.GROUND;
-						this.csi_done(c);
-					} else if (c == 0x18 || c == 0x1a) {
-						this.ps = S.GROUND;
-					} else if (c >= 0x20 && c <= 0x3f) {
-						this.csi_byte(c);
-					}
+			case S.INT:
+				if (c == 0x1b || c >= 0x80) {
+					this.ps = S.GROUND;   // aborted, reprocess
+					break;
 				}
+				++i;
+				if (c == 0x18 || c == 0x1a || (c >= 0x30 && c != 0x7f)) this.ps = S.GROUND;
+				this.inside(&c, 1, this.ps == S.GROUND, HELD_CSI);
 				break;
+
+			case S.CSI: {
+				// the whole sequence in one go, as far as this read has it
+				size_t j = i;
+				uint8 fin = 0;
+				while (j < n) {
+					uint8 x = p[j];
+					if (x == 0x1b || x >= 0x80) {
+						this.ps = S.GROUND; // aborted, reprocess
+						break;
+					}
+					++j;
+					if (x >= 0x40 && x <= 0x7e) {
+						this.ps = S.GROUND;
+						fin = x;
+						break;
+					}
+					if (x == 0x18 || x == 0x1a) {
+						this.ps = S.GROUND;
+						break;
+					}
+					if (x >= 0x20 && x <= 0x3f) this.csi_byte(x);
+				}
+				if (j > i) this.inside(p + i, j - i, this.ps == S.GROUND, HELD_CSI);
+				i = j;
+				if (fin != 0) this.csi_done(fin);
+				break;
+			}
 
 			case S.STR: {
 				// OSC, DCS, SOS, PM: pass through, only track the end
 				size_t j = i;
-				while (j < n && p[j] != 0x1b && p[j] != 0x07 && p[j] != 0x18 && p[j] != 0x1a) ++j;
-				if (j > i) this.bytes(p + i, j - i);
-				if (j < n) {
-					if (p[j] == 0x1b) {
-						this.ps = S.STR_ESC;
-					} else {
-						this.one(p[j]);
-						this.ps = S.GROUND;
-					}
+				bool ended = false;
+				uint8 c1 = 0;
+				while (j < n && p[j] != 0x1b) {
+					uint8 x = p[j++];
+					if (this.after_c2 && x >= 0x80 && x <= 0x9f) c1 = x;
+					this.after_c2 = x == 0xc2;
+					ended = c1 != 0 || x == 0x18 || x == 0x1a || (this.osc && x == 0x07);
+					if (ended) break;
+				}
+				if (j > i) {
+					if (ended && c1 != 0 && this.held >= HELD_STR) {
+						uint8 lead = 0xc2;
+						this.bytes(&lead, 1);
+						this.bytes(&c1, 1);
+					} else this.inside(p + i, j - i, ended, HELD_STR);
+				}
+				if (c1 != 0) {
+					this.control(c1);
+				} else if (ended) {
+					this.after_c2 = false;
+					this.ps = S.GROUND;
+				} else if (j < n) {
+					this.ps = S.STR_ESC;
 					++j;
 				}
 				i = j;
@@ -229,6 +326,9 @@ public class Filter {
 					this.str("\x1b_");
 					if (this.seq.len > 0) this.bytes(this.seq.data, this.seq.len);
 					this.seq.set_size(0);
+					this.osc = false;
+					this.held = 0;
+					this.after_c2 = false;
 					this.ps = S.STR;
 				}
 				break;
@@ -279,20 +379,23 @@ public class Filter {
 		if (c >= '0' && c <= '9' && n > 0 && this.seq.data[n - 1] == '0' &&
 		    (n == 1 || this.seq.data[n - 2] < '0' || this.seq.data[n - 2] > '9'))
 			this.seq.data[n - 1] = c;
-		else if (n < CSI_MAX) {
-			uint8[] b = { c };
-			this.seq.append(b);
-		}
+		else if (n < CSI_MAX)
+			push(this.seq, c);
 	}
 
 	private void apc_done() {
 		if (!this.apc_over && this.seq.len > 0) {
 			uint8[] z = { 0 };
 			this.seq.append(z);
-			var a = new Action(ActKind.MESSAGE);
-			a.body = ((string) this.seq.data).dup();
-			this.act(a);
+			unowned string body = (string) this.seq.data;
+			if (this.open || (this.key != "" && body.has_prefix(this.key + ";"))) {
+				var a = new Action(ActKind.MESSAGE);
+				a.body = body.dup();
+				this.act(a);
+			}
 		}
+		// a large one's memory is not kept
+		if (this.seq.len > 256 * 1024) this.seq = new ByteArray();
 		this.seq.set_size(0);
 	}
 
@@ -302,8 +405,12 @@ public class Filter {
 	}
 
 	private void csi_done(uint8 fin) {
-		uint8[] z = { 0 };
-		this.seq.append(z);
+		// most sequences (colours, cursor moves) are of no interest
+		if (fin != 'J' && fin != 'n' && fin != 'h' && fin != 'l') {
+			this.seq.set_size(0);
+			return;
+		}
+		push(this.seq, 0);
 		string par = ((string) this.seq.data).dup();
 		this.seq.set_size(0);
 

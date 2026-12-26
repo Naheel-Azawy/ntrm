@@ -560,7 +560,7 @@ class TableLayout : Layout {
 		int width = 0;
 		for (int i = 2; i < p.length; i++) {
 			if (p[i] == "num") num = true;
-			else width = int.parse(p[i]);
+			else width = int.parse(p[i]).clamp(0, 4000);
 		}
 		var f = new Gtk.SignalListItemFactory();
 		bool first = index == 0;
@@ -778,11 +778,10 @@ class TextLayout : Layout {
 
 // Images: the item under the cursor, fitted; left and right step through
 class ImageLayout : Layout {
-	private const int64 MAX_FILE = 64 * 1024 * 1024;
-	private const int MAX_PIX = 4096;
 	private Gtk.Picture pic = new Gtk.Picture();
 	private Gtk.ScrolledWindow sw = new Gtk.ScrolledWindow();
 	private Item? showing = null;
+	private ImageJob? job = null;
 	private double factor = 1.0;
 	private ulong sig = 0;
 
@@ -801,30 +800,27 @@ class ImageLayout : Layout {
 	public override void stop() {
 		if (this.sig != 0) SignalHandler.disconnect(this.view.sel, this.sig);
 		this.sig = 0;
+		if (this.job != null) this.job.cancel.cancel();
+		this.job = null;
 	}
 
 	public override void update() {
 		var it = this.view.current();
 		if (it == this.showing) return;
+		if (this.job != null) this.job.cancel.cancel();
+		this.job = null;
 		this.showing = it;
 		this.factor = 1.0;
-		this.pic.set_size_request(-1, -1);
-		this.pic.paintable = it == null ? null : load(this.view.full_path(it));
-	}
-
-	public static Gdk.Texture? load(string path) {
-		Posix.Stat st;
-		if (Posix.stat(path, out st) != 0 || !Posix.S_ISREG(st.st_mode) || st.st_size > MAX_FILE) return null;
-		int w, h;
-		var fmt = Gdk.Pixbuf.get_file_info(path, out w, out h);
-		if (fmt == null || !(fmt.get_name() in new string[] { "png", "jpeg", "gif", "webp", "bmp", "svg" })) return null;
-		try {
-			var pb = w > MAX_PIX || h > MAX_PIX ?
-				new Gdk.Pixbuf.from_file_at_size(path, MAX_PIX, MAX_PIX) : new Gdk.Pixbuf.from_file(path);
-			return texture_from_pixbuf(pb.apply_embedded_orientation() ?? pb);
-		} catch (Error e) {
-			return null;
+		if (it == null) {
+			this.pic.set_size_request(-1, -1);
+			this.pic.paintable = null;
+			return;
 		}
+		// the picture before stays until this one is ready
+		this.job = Images.load(this.view.full_path(it), (pb) => {
+			this.pic.set_size_request(-1, -1);
+			this.pic.paintable = pb == null ? null : texture_from_pixbuf(pb);
+		});
 	}
 
 	public override bool zoom(int d) {

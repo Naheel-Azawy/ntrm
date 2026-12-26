@@ -39,10 +39,10 @@ COMMON   = $(FLAGS) $(HARDEN) -X -DVALA_STRICT_C -X -Wno-incompatible-pointer-ty
 VALA     = $(VALAC) $(COMMON) -b . -d $(BUILD)/obj/$(@F) -o "$(if $(filter /%,$@),$@,$$PWD/$@)"
 
 CORE     = $(wildcard src/core/*.vala) src/core/sys.c $(BUILD)/data.vala
-UI       = $(wildcard src/ui/*.vala) src/ui/xc.c src/ui/compat.c src/ui/arabic.c src/main.vala
+UI       = $(wildcard src/ui/*.vala) src/ui/xc.c src/ui/compat.c src/ui/arabic.c src/ui/png.c src/main.vala
 UIPKG    = --pkg linux --pkg gtk4 --pkg gtk4-x11 --pkg x11 --pkg gee-0.8 \
            --pkg vte-2.91-gtk4 --pkg gmodule-2.0 --pkg gio-unix-2.0 -X -lm -X -lX11 \
-           $(shell pkg-config --cflags --libs pangofc pangocairo fontconfig | sed 's/[^ ][^ ]*/-X &/g')
+           $(shell pkg-config --cflags --libs pangofc pangocairo fontconfig libpng | sed 's/[^ ][^ ]*/-X &/g')
 
 # Wayland placement and docking: built in when gtk4-layer-shell is installed
 LAYER_SHELL ?= $(shell pkg-config --exists gtk4-layer-shell-0 && echo 1)

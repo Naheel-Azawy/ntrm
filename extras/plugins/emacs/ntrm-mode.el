@@ -112,7 +112,9 @@ Asked once per terminal; `ntrm-refresh' asks again."
   (let ((known (terminal-parameter (frame-terminal frame) 'ntrm-inside)))
     (unless known
       (let ((process-environment (ntrm--environment frame))
-            (tty (ntrm--tty frame)))
+            (tty (ntrm--tty frame))
+            ;; the buffer's own may be remote, or gone
+            (default-directory temporary-file-directory))
         (setq known (if (and tty
                              (eql 0 (ignore-errors
                                       (call-process ntrm-program nil nil nil
@@ -144,7 +146,7 @@ Asked once per terminal; `ntrm-refresh' asks again."
     (when (and (eq (buffer-local-value 'major-mode buffer) 'ntrm-image-mode)
                (ntrm--visible-p frame))
       (let ((file (buffer-file-name buffer)))
-        (when (and file (file-readable-p file) (not (file-remote-p file)))
+        (when (and file (not (file-remote-p file)) (file-readable-p file))
           (let ((stamp (file-attribute-modification-time (file-attributes file))))
             (if (display-graphic-p frame)
                 (list 'window file stamp)
@@ -186,7 +188,11 @@ Asked once per terminal; `ntrm-refresh' asks again."
     ;; a URL or another kind of link: nothing is fetched
     (when (string-match-p "\\`[[:alpha:]][[:alnum:]+.-]+:" link)
       (setq link nil))))
-  (when (and link (not (equal link "")) (not (file-remote-p default-directory)))
+  ;; expanding a remote name may already connect to its host: a document must
+  ;; not be able to cause that
+  (when (and link (not (equal link "")) (not (file-remote-p default-directory))
+             (not (file-remote-p link))
+             (not (file-remote-p (url-unhex-string link))))
     (let* ((plain (expand-file-name link))
            (names (list plain (expand-file-name (url-unhex-string link)))))
       ;; LaTeX lets the extension out
@@ -333,6 +339,7 @@ Asked once per terminal; `ntrm-refresh' asks again."
                                   (overlay-get key 'window)
                                 key)))
          (process-environment (ntrm--environment frame))
+         (default-directory temporary-file-directory)
          (log (get-buffer-create " *ntrm*"))
          (process
           (make-process :name "ntrm" :buffer log :noquery t

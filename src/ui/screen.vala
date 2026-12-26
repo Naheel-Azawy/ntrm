@@ -13,8 +13,29 @@ interface Host : Object {
 	public abstract void content_shown();
 }
 
+// Stands in for a host that is gone
+class Nobody : Object, Host {
+	public void send_event(Event e) {}
+	public void emptied() {}
+	public void dismissed() {}
+	public void window_cmd(Cmd c) {}
+	public void host_close() {}
+	public bool can_run() { return false; }
+	public bool can_clip() { return false; }
+	public int depth() { return Limit.DEPTH; }
+	public void content_shown() {}
+}
+
 class Stage : Gtk.Box {
 	public unowned Host host;
+	private Host nobody = new Nobody();
+
+	// The host goes. An answer still on its way (the clipboard's, a file
+	// monitor's) keeps this object, and must find something to talk to
+	public void orphan() {
+		this.host = this.nobody;
+	}
+
 	private Parser parser;
 	private Lines sink;
 	private HashTable<string, View> views = new HashTable<string, View>(str_hash, str_equal);
