@@ -107,4 +107,22 @@ namespace Runtime {
 		int pid = int.parse(Path.get_basename(dir).split("-")[0]);
 		return pid > 0 && Posix.kill((Posix.pid_t) pid, 0) == 0;
 	}
+
+	// the directories of the terminals of one process, the window's own first
+	public string[] of_process(int pid) {
+		string[] found = {};
+		var r = root();
+		if (r == null) return found;
+		try {
+			var d = Dir.open(r);
+			unowned string? n;
+			while ((n = d.read_name()) != null)
+				if (n.has_prefix("%d-".printf(pid))) found += r + "/" + n;
+		} catch (FileError e) {}
+		var sorted = new GenericArray<string>();
+		foreach (var s in found) sorted.add(s);
+		sorted.sort((a, b) => int.parse(a.substring(a.last_index_of_char('-') + 1)) -
+			int.parse(b.substring(b.last_index_of_char('-') + 1)));
+		return sorted.steal();
+	}
 }

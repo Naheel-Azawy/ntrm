@@ -143,6 +143,19 @@ Print the POSIX shell library (see SHELL LIBRARY).
 Exit 0 inside an
 .B ntrm
 terminal and 1 elsewhere.
+.TP
+.BR key " [" \-\-pid=\fIPID\fP | \-\-tty=\fIPATH\fP "] \fIKEY\fP..."
+Press the first
+.I KEY
+that has a use in the inline element that has the keyboard, named as in
+.BR ":: bind" .
+Exit 1 if there is no such element or none of the keys means anything to it.
+The terminal is the one the command runs in, the one on
+.IR PATH ,
+or that of
+.IR PID ,
+the process that owns the window. The program running in the terminal itself
+never receives anything.
 .SH OPTIONS
 Every
 .BI \-\- key = value

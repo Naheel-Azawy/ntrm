@@ -40,6 +40,11 @@ class Subscriber : Object {
 			return;
 		}
 		var p = l.split(" ");
+		if (p.length >= 3 && p[0] == "key" && p[1] == this.surface.key) {
+			this.writer.write(this.surface.press(p[2:p.length]) ? "ok\n" : "err none\n");
+			this.surface.unsubscribe(this);
+			return;
+		}
 		if (p.length == 4 && p[0] == "sub" && Lex.valid_id(p[2]) && this.surface.check(p[1], p[3])) {
 			this.id = p[2];
 			this.writer.write("ok\n");
@@ -280,7 +285,7 @@ public class TermSurface : Gtk.Box {
 	private int64 rate_start = 0;
 	private int rate_count = 0;
 
-	private string key = "";
+	internal string key = "";
 	private string tty = "";
 	private string? dir = null;
 	private int listen_fd = -1;
@@ -1123,13 +1128,32 @@ public class TermSurface : Gtk.Box {
 		}
 	}
 
-	private bool on_key(uint val, Gdk.ModifierType state) {
-		bool ctrl  = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
-		bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
-		var focus = this.get_root() == null ? null : this.get_root().get_focus();
+	// the element that has the keyboard
+	private Element? focused_element(out Gtk.Widget? focus) {
+		focus = this.get_root() == null ? null : this.get_root().get_focus();
 		Element? e = null;
 		for (var w = focus; w != null && w != this; w = w.get_parent())
 			if (w is Element && ((Element) w).surface == this) e = (Element) w;
+		return e;
+	}
+
+	// The first of `keys' that means something to the element that has the
+	// keyboard. The program in the terminal itself never gets any
+	internal bool press(string[] keys) {
+		Gtk.Widget? focus;
+		var e = this.focused_element(out focus);
+		if (e == null && focus == null) e = this.modal_element();
+		var v = e == null || e.frozen || e.pos == "off" ? null : e.screen.shown_view();
+		if (v == null) return false;
+		foreach (var k in keys) if (v.press_from_outside(k.down())) return true;
+		return false;
+	}
+
+	private bool on_key(uint val, Gdk.ModifierType state) {
+		bool ctrl  = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
+		bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
+		Gtk.Widget? focus;
+		var e = this.focused_element(out focus);
 
 		if (ctrl && shift && val == Gdk.Key.Escape) {
 			var t = e ?? this.modal_element();

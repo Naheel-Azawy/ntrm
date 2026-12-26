@@ -601,6 +601,14 @@ Menus, dialogs and scripts then work inside panes. A previewer for lf or ranger 
 ntrm show --id=preview --pos="$x,$y" --size="${w}x$h" "$file"
 ```
 
+A menu or script drawn by `ntrm` takes its keys from the window, so `tmux send-keys` does not reach it. `ntrm key`
+does. A key binding of the window manager that asks the focused window to quit, whatever runs in it:
+
+```sh
+pid=$(xdotool getactivewindow getwindowpid)
+ntrm key --pid="$pid" ctrl-q esc || tmux send-keys -t "$session" C-q
+```
+
 ## Configuration
 
 `~/.config/ntrm/init` (also `examples/init`):

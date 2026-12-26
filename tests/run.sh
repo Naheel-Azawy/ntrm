@@ -308,6 +308,27 @@ TP=$!
 waitfile hold.out
 check show-hold "0 0 0" "$(cat hold.out 2>/dev/null)"
 wait $TP
+
+# ---- a key for an inline element, from outside of it
+cat >keyed.sh <<'S'
+# nothing shown: the program in the terminal gets nothing
+ntrm key --pid="$PPID" ctrl-q; none=$?
+printf 'one\ntwo\n:: bind ctrl-q emit quit\n:: set stay=on\n' | ntrm script --inline >keyed.ev &
+sleep 1.5
+ntrm key --pid="$PPID" ctrl-y; unbound=$?
+ntrm key ctrl-y ctrl-q; bound=$?
+sleep 0.3
+ntrm key esc; esc=$?
+wait
+echo "$none $unbound $bound $esc $(grep -c 'name=quit' keyed.ev)" >keyed.out
+S
+timeout 20 ntrm term -e sh keyed.sh >/dev/null 2>&1 &
+TP=$!
+waitfile keyed.out
+check key-command "1 1 0 0 1" "$(cat keyed.out 2>/dev/null)"
+wait $TP
+check key-usage "2 2 1" "$(ntrm key 2>/dev/null; echo $?) $(ntrm key --pid=x esc 2>/dev/null; echo $?) $(ntrm key --pid=1 esc; echo $?)"
+
 # a small file that unpacks to 1.2 GB is shown, in little memory
 if [ -z "$WL" ] && command -v python3 >/dev/null; then
 	python3 - >bomb.png <<'S'

@@ -1835,6 +1835,18 @@ class View : Gtk.Box {
 		return true;
 	}
 
+	// `ntrm key': what the key would do here, if anything
+	public bool press_from_outside(string key) {
+		if (this.dialog != null) return this.dialog.key(key);
+		if (this.menu != null) {
+			if (key != "esc") return false;
+			this.menu.popdown();
+			return true;
+		}
+		// the program of a terminal view is not ours to type to
+		return this.layout_name() != "term" && this.press(key);
+	}
+
 	private bool on_key(uint val, Gdk.ModifierType state) {
 		string key = Keys.name(val, state);
 		if (this.dialog != null) return this.dialog.key(key);

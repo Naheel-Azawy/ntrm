@@ -254,6 +254,9 @@ Usage:
   ntrm menu start                     start menu: programs, files, places, power
   ntrm script [--aux=FIFO] [--key=value...]   protocol on stdin, events on stdout
   ntrm --inside                       status 0 inside an ntrm terminal
+  ntrm key [--pid=PID|--tty=PATH] KEY...
+                  presses the first KEY that the menu or script shown in
+                  that terminal has a use for; status 1 if there is none
   ntrm exec [--window|--inline] CMD...   run CMD, speaking the protocol
   ntrm show [--modal] [--hold] [--id=ID] [FILE...]   images or text
                   --hold: stays until the command is ended

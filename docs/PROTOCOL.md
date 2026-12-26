@@ -282,6 +282,12 @@ A `side` block holds lines `TEXT TAB VALUE TAB ICON TAB SECTION TAB eject`; clic
 `ntrm script --aux=FIFO` reads a second command stream (single commands only), for background jobs.
 `ntrm --inside` exits 0 inside an ntrm terminal and 1 elsewhere.
 
+`ntrm key ctrl-q esc` presses a key in the inline element that has the keyboard, as
+`tmux send-keys` does for a program that reads its terminal. The keys are named as in `:: bind`. The
+first one with a use there is taken (status 0); with none, or no such element, the status is 1. The
+terminal is the one it runs in, `--tty=PATH`, or `--pid=PID`: the process that owns the window. The
+program running in the terminal itself never receives anything.
+
 Layout and input:
 
 - `label-at=right` puts a grid item's name beside its icon; `grid-columns=N` fixes the number of columns.

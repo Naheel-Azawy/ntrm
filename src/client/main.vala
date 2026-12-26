@@ -34,6 +34,54 @@ bool find_host(out string dir, out string key, out string? tty, out bool tmux, o
 		FileUtils.test(dir + "/sock", FileTest.EXISTS);
 }
 
+// `ntrm key [--pid=PID|--tty=PATH] KEY...': status 0 if one was taken
+int send_key(string[] args) {
+	int pid = 0;
+	string tty = "", keys = "";
+	foreach (var a in args) {
+		if (a.has_prefix("--pid=")) pid = int.parse(a.substring(6));
+		else if (a.has_prefix("--tty=")) tty = a.substring(6);
+		else if (a == "" || a.has_prefix("--") || a.index_of_char(' ') >= 0 || a.index_of_char('\n') >= 0) keys = "\n";
+		else if (keys != "\n") keys += " " + a;
+		if (a.has_prefix("--pid=") && pid <= 0) keys = "\n";
+	}
+	if (keys == "" || keys.has_prefix("\n")) {
+		stderr.printf("usage: ntrm key [--pid=PID|--tty=PATH] KEY...\n");
+		return 2;
+	}
+	string[] dirs = {};
+	if (pid > 0) {
+		dirs = Runtime.of_process(pid);
+	} else {
+		string d, k;
+		string? t;
+		bool m;
+		Tmux.Info? p;
+		if (find_host(out d, out k, out t, out m, out p, tty)) dirs += d;
+	}
+	Posix.signal(Posix.Signal.PIPE, Posix.SIG_IGN);
+	foreach (var d in dirs) {
+		string key;
+		try {
+			FileUtils.get_contents(d + "/key", out key);
+		} catch (FileError e) {
+			continue;
+		}
+		int fd = Sys.connect(d + "/sock");
+		if (fd < 0) continue;
+		string line = "key " + key + keys + "\n";
+		var fds = new Posix.pollfd[1];
+		fds[0].fd = fd;
+		fds[0].events = Posix.POLLIN;
+		uint8 c = 0;
+		bool ok = Posix.write(fd, line, line.length) == line.length &&
+			Posix.poll(fds, 1000) > 0 && Posix.read(fd, &c, 1) == 1 && c == 'o';
+		Posix.close(fd);
+		if (ok) return 0;
+	}
+	return 1;
+}
+
 int main(string[] args) {
 	Intl.setlocale(LocaleCategory.ALL, "");
 	if ((args.length == 2 || args.length == 3 && args[2].has_prefix("--tty=")) && args[1] == "--inside") {
@@ -44,6 +92,7 @@ int main(string[] args) {
 		string on = args.length == 3 ? args[2].substring(6) : "";
 		return find_host(out d, out k, out t, out m, out p, on) && (!m || Tmux.unusable() == null) ? 0 : 1;
 	}
+	if (args.length > 1 && args[1] == "key") return send_key(args[2:args.length]);
 	var inv = Invocation.parse(args);
 	foreach (var a in args[1:args.length]) {
 		if (a == "-e" || a == "--") break;
