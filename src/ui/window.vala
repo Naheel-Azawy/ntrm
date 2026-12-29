@@ -75,6 +75,7 @@ class Frame : Gtk.Window, Host {
 		this.add_css_class("term");
 		this.term = new TermSurface(this.inv.cmd.length > 0 ? this.inv.cmd : TermSurface.shell(), 1,
 			this.config, Environment.get_current_dir());
+		this.term.whole = true;
 		this.term.exited.connect((st) => this.quit(st));
 		if (this.frame["title"] == null) this.term.title_changed.connect((t) => this.title = t);
 		this.child = this.term;

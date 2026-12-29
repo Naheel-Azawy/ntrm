@@ -40,7 +40,7 @@ class Layout : Object {
 // A row or cell: icon and name, a dimmer second line
 class RowBox : Gtk.Box {
 	public Item? tipped = null;   // whose tooltip it last was
-	public Gtk.Image? img = null;
+	public IconPic? img = null;
 	public Gtk.Label lbl;
 	public Gtk.Label? sub = null;
 	public Item? item = null;
@@ -71,23 +71,23 @@ class Rows : Object {
 
 	public void attach(RowBox row, Gtk.ListItem li) {
 		var click = new Gtk.GestureClick();
+		var with_key = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK;
+		Gdk.ModifierType late = 0;
 		click.button = 0;
 		click.propagation_phase = Gtk.PropagationPhase.CAPTURE;
 		click.pressed.connect((n, x, y) => {
 			uint b = click.get_current_button();
 			var state = click.get_current_event_state();
 			bool multi = this.view.get_on("multi");
-			if (b == 1 && (state & Gdk.ModifierType.CONTROL_MASK) != 0 && multi) {
-				// the item under the cursor is part of what is selected
-				var cur = this.view.current();
-				bool any = false;
-				foreach (unowned Item it in this.view.items.data) if (it.marked) any = true;
-				if (!any && cur != null && cur != row.item) cur.marked = true;
-				this.view.toggle(row.item);
-				this.view.sel.selected = li.position;
-				click.set_state(Gtk.EventSequenceState.CLAIMED);
-			} else if (b == 1 && (state & Gdk.ModifierType.SHIFT_MASK) != 0 && multi) {
-				this.view.mark_range(li.position);
+			late = 0;
+			if (b == 1 && (state & with_key) != 0 && multi) {
+				// on what can be dragged it may be a drag with the key held:
+				// then it marks only when released in place
+				if (this.view.is_files() && row.handle && row.grips(row, x, y)) {
+					late = state & with_key;
+					return;
+				}
+				this.mark(row, li, state);
 				click.set_state(Gtk.EventSequenceState.CLAIMED);
 			} else if (b == 1) {
 				if (multi && row.item != null && !row.item.marked) this.view.clear_marks();
@@ -100,6 +100,13 @@ class Rows : Object {
 		double down_x = 0, down_y = 0;
 		click.pressed.connect((n, x, y) => { down_x = x; down_y = y; });
 		click.released.connect((n, x, y) => {
+			if (late != 0) {
+				// the list would take the same click for itself
+				click.set_state(Gtk.EventSequenceState.CLAIMED);
+				if (row.contains(x, y)) this.mark(row, li, late);
+				late = 0;
+				return;
+			}
 			if (n != 1 || click.get_current_button() != 1 || !this.one_click()) return;
 			if ((click.get_current_event_state() &
 			     (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)) != 0) return;
@@ -125,12 +132,29 @@ class Rows : Object {
 				shown.append(printable(l));
 			}
 			tt.set_text(shown.str);
+			Tips.showing(row);
 			return true;
 		});
 
 		// only the icon and the name drag: the rest of a row is free for
 		// selecting by dragging
 		if (this.view.is_files() && row.handle) this.drag_source(row);
+	}
+
+	// a click with Ctrl or Shift
+	private void mark(RowBox row, Gtk.ListItem li, Gdk.ModifierType state) {
+		if (row.item == null) return;
+		if ((state & Gdk.ModifierType.CONTROL_MASK) == 0) {
+			this.view.mark_range(li.position);
+			return;
+		}
+		// the item under the cursor is part of what is selected
+		var cur = this.view.current();
+		bool any = false;
+		foreach (unowned Item it in this.view.items.data) if (it.marked) any = true;
+		if (!any && cur != null && cur != row.item) cur.marked = true;
+		this.view.toggle(row.item);
+		this.view.sel.selected = li.position;
 	}
 
 	// the middle or right button on a row (or a long press): a binding, else
@@ -154,7 +178,7 @@ class Rows : Object {
 
 	private void drag_source(RowBox row) {
 		var ds = new Gtk.DragSource();
-		ds.actions = Gdk.DragAction.COPY | Gdk.DragAction.MOVE;
+		ds.actions = DROPS;
 #if LAYER_SHELL
 		unowned Frame? frame = null;
 		ds.drag_begin.connect((d) => {
@@ -213,33 +237,14 @@ class Rows : Object {
 	}
 
 	public void drop_target(Gtk.Widget w) {
-		var dt = new Gtk.DropTarget(typeof(Gdk.FileList), Gdk.DragAction.COPY | Gdk.DragAction.MOVE);
-		dt.drop.connect((val, x, y) => {
-			var list = (Gdk.FileList) val.get_boxed();
-			string target = this.view.base_dir();
+		Drops.accept(w, this.view, (x, y) => {
 			for (var at = w.pick(x, y, Gtk.PickFlags.DEFAULT); at != null && at != w; at = at.get_parent()) {
 				var r = at as RowBox ?? at.get_first_child() as RowBox;
-				if (r != null && r.item != null && r.item.is_dir(this.view.full_path(r.item))) {
-					target = this.view.full_path(r.item);
-					break;
-				}
+				if (r != null && r.item != null && r.item.is_dir(this.view.full_path(r.item)))
+					return this.view.full_path(r.item);
 			}
-			bool move = dt.current_drop != null && dt.current_drop.drag != null &&
-				dt.current_drop.drag.selected_action == Gdk.DragAction.MOVE;
-			var e = new Event("drop").key("view", this.view.view_name).key("target", target)
-				.key("action", move ? "move" : "copy");
-			int n = 0;
-			foreach (var f in list.get_files()) {
-				string? p = f.get_path();
-				if (p == null || p.index_of_char('\n') >= 0 || same_place(f, target)) continue;
-				e.value(p);
-				n++;
-			}
-			if (n == 0) return false;
-			this.view.emit(e);
-			return true;
+			return this.view.base_dir();
 		});
-		w.add_controller(dt);
 	}
 }
 
@@ -361,9 +366,12 @@ class ListLayout : Layout {
 		}
 		// cells wider than estimated (a large font): take columns away
 		while (this.cols > 1) {
+			// one cell tells: measuring all of them is half the work of a layout
 			int min;
-			this.gv.measure(Gtk.Orientation.HORIZONTAL, -1, out min, null, null, null);
-			if (min <= w) break;
+			var cell_w = this.gv.get_first_child();
+			if (cell_w == null) break;
+			cell_w.measure(Gtk.Orientation.HORIZONTAL, -1, out min, null, null, null);
+			if (min * this.cols + 16 <= w) break;
 			this.apply_columns(this.cols - 1);
 		}
 	}
@@ -406,7 +414,7 @@ class ListLayout : Layout {
 		row.orientation = tall ? Gtk.Orientation.VERTICAL : Gtk.Orientation.HORIZONTAL;
 		row.spacing = tall ? 4 : 10;
 		row.add_css_class("itemrow");
-		row.img = new Gtk.Image();
+		row.img = new IconPic();
 		int size = v.icon_size();
 		row.img.pixel_size = size;
 		// icons take room only where items have them
@@ -571,7 +579,7 @@ class TableLayout : Layout {
 			row.spacing = 6;
 			row.add_css_class("cell");
 			if (first && this.view.is_files()) {
-				row.img = new Gtk.Image();
+				row.img = new IconPic();
 				row.img.pixel_size = this.view.icon_size();
 				row.append(row.img);
 			}
@@ -615,7 +623,7 @@ class TableLayout : Layout {
 class BarCell : Object {
 	public Gtk.Box box = hbox(4);
 	public Item? item = null;
-	private Gtk.Image img = new Gtk.Image();
+	private IconPic img = new IconPic();
 	private Gtk.Label lbl = new Gtk.Label(null);
 	private string icon = "";
 

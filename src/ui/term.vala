@@ -34,6 +34,10 @@ class Subscriber : Object {
 
 	private void line(string l) {
 		if (this.id != "") {
+			if (l.has_prefix("=")) {
+				this.surface.content(this.id, l.substring(1));
+				return;
+			}
 			// frame updates for its own element (a pane that tmux hides
 			// cannot send them through the terminal stream)
 			this.surface.frame(this.id, l);
@@ -45,7 +49,7 @@ class Subscriber : Object {
 			this.surface.unsubscribe(this);
 			return;
 		}
-		if (p.length == 4 && p[0] == "sub" && Lex.valid_id(p[2]) && this.surface.check(p[1], p[3])) {
+		if (p.length == 4 && (p[0] == "sub" || p[0] == "sub2") && Lex.valid_id(p[2]) && this.surface.check(p[1], p[3])) {
 			this.id = p[2];
 			this.writer.write("ok\n");
 			this.surface.subscribed(this);
@@ -168,6 +172,9 @@ class Element : Gtk.Box, Host {
 		this.surface.focus_terminal();
 	}
 
+	// left, top, right, bottom: cells between it and the terminal's edges
+	public int[] edges = {};
+
 	public void window_cmd(Cmd c) {
 		var token = c.get("anchor");
 		if (this.keyed && this.anchor == "" && token.length == 6) {
@@ -196,6 +203,11 @@ class Element : Gtk.Box, Host {
 				this.cut_rows = int.parse(p[1]).clamp(0, 1000);
 				this.layout_manager = null;   // see size_allocate
 			}
+		}
+		if (c.has("size") || c.has("pos")) this.edges = {};
+		if (c.has("edges")) {
+			var p = c.get("edges").split(",");
+			if (p.length == 4) foreach (var s in p) this.edges += int.parse(s).clamp(0, 1000);
 		}
 		if (c.has("mode")) this.replace = c.get("mode") == "replace";
 		if (c.has("keep")) this.keep = c.get("keep") == "on";
@@ -242,6 +254,7 @@ public class TermSurface : Gtk.Box {
 	private static int seq = 0;
 
 	public int depth;
+	public bool whole = false;   // all of the window: nothing else of us uses our directory
 	internal Config config;
 	internal Vterm vte = new Vterm();
 	private bool arabic = false;   // some was printed: fonts that can
@@ -514,6 +527,8 @@ public class TermSurface : Gtk.Box {
 			}
 			this.child = pid;
 			this.running = true;
+			// a terminal must not keep the directory it was opened in busy
+			if (this.whole && Posix.chdir("/") != 0) stderr.printf("ntrm: cannot leave the directory\n");
 			ChildWatch.add(pid, (p, status) => {
 				Process.close_pid(p);
 				this.running = false;
@@ -712,6 +727,35 @@ public class TermSurface : Gtk.Box {
 		if (c != null && c.name == "window") e.window_cmd(c);
 	}
 
+	// What a program shows comes over the socket too, once the terminal
+	// stream has said where its element is. Lines may arrive before that
+	private HashTable<string, GenericArray<string>> early =
+		new HashTable<string, GenericArray<string>>(str_hash, str_equal);
+	private size_t early_bytes = 0;
+
+	internal void content(string id, string line) {
+		if (this.dead) return;
+		var e = this.find(id);
+		if (e != null) {
+			if (e.get_parent() != null) e.screen.feed(line);
+			return;
+		}
+		for (int i = 0; i < this.elements.length; i++) if (this.elements[i].id == id) return;   // frozen
+		if (this.early_bytes + line.length + 32 > Limit.APC) return;
+		this.early_bytes += line.length + 32;
+		if (!this.early.contains(id)) this.early[id] = new GenericArray<string>();
+		this.early[id].add(line);
+	}
+
+	private void take_early(string id, Element? e) {
+		var lines = this.early.take(id);
+		if (lines == null) return;
+		foreach (unowned string l in lines.data) {
+			this.early_bytes -= l.length + 32;
+			if (e != null && e.get_parent() != null && !e.frozen) e.screen.feed(l);
+		}
+	}
+
 	internal void subscribed(Subscriber s) {
 		var e = this.find(s.id);
 		if (e != null) e.content_shown();
@@ -725,6 +769,11 @@ public class TermSurface : Gtk.Box {
 		Idle.add(() => {
 			this.subs.remove(s);
 			s.forget();
+			// its element may still be on its way through the terminal
+			if (id != "" && this.early.contains(id)) Timeout.add_seconds(5, () => {
+				if (!this.has_subscriber(id)) this.take_early(id, null);
+				return false;
+			});
 			if (id != "" && !this.has_subscriber(id)) {
 				var e = this.find(id);
 				// its program is gone: a modal element goes too
@@ -833,6 +882,7 @@ public class TermSurface : Gtk.Box {
 			if (el.get_parent() == null || el.frozen) break;
 			el.screen.feed(line);
 		}
+		this.take_early(p[1], el);
 		this.relayout();
 	}
 
@@ -985,6 +1035,12 @@ public class TermSurface : Gtk.Box {
 			e.full = e.h * ch;
 			e.queue_allocate();
 			show = e.alt == this.alt_active && !this.stale;
+		} else if (e.edges.length == 4 && e.pos != "off") {
+			int x = e.edges[0] * cw, y = e.edges[1] * ch;
+			int x2 = e.edges[2] > 0 ? (cols - e.edges[2]) * cw : this.vte.get_width();
+			int y2 = e.edges[3] > 0 ? (rows - e.edges[3]) * ch : this.vte.get_height();
+			a = { x, y, x2 - x, y2 - y };
+			show = e.alt == this.alt_active;
 		} else if (e.replace) {
 			a = { 0, 0, this.vte.get_width(), this.vte.get_height() };
 		} else {
@@ -1013,12 +1069,15 @@ public class TermSurface : Gtk.Box {
 				e.full = e.cut_rows * ch;
 				e.queue_allocate();
 			}
+			// a fixed place does not depend on where the screen starts either
+			if (e.pos == "top" || e.pos == "bottom" || p.length == 2) show = e.alt == this.alt_active;
 			if (y >= rows * ch || y + h * ch <= 0) show = false;
 		}
-		e.measure(Gtk.Orientation.VERTICAL, a.width, out m2, out n2, null, null);
 		// an element is never smaller than its cells allow, and clips
+		if (a.width < 1 || a.height < 1) show = false;
 		a.width = int.max(a.width, 1);
 		a.height = int.max(a.height, 1);
+		e.measure(Gtk.Orientation.VERTICAL, a.width, out m2, out n2, null, null);
 		if (!show) a.y = -100000;
 		return true;
 	}

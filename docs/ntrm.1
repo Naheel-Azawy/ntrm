@@ -392,7 +392,10 @@ event. Keys:
 .BR mono ,
 .BR wide ,
 .BR select=stem ,
-.BR free ,
+.B keys="ctrl\-u ..."
+(each answers with what is chosen, and its name as the button),
+.B free=on|typed
+(typed: also what matches a choice in part is taken as it was typed),
 .BR file= ,
 .BR offset= .
 In
@@ -636,13 +639,16 @@ view, id, button.
 Target items. name, entry, view.
 .TP
 .B answer
-Entered text or choice, if any. id, button (ok, cancel, b1...).
+Entered text or choice, if any. id, button (ok, cancel, b1..., or a key of
+.BR keys= ).
 .TP
 .B go
 A path or sidebar value. view, from (path, side, eject, bar, edit).
 .TP
 .B drop
-Dropped paths. view, target, action (copy, move).
+Dropped paths. view, target, action (copy, move, link). As in other file
+managers: onto the same file system files are moved, onto another one copied.
+Ctrl copies, Shift moves, Alt or Ctrl+Shift links.
 .TP
 .B clip
 Clipboard content. kind (text, files), mode.
@@ -686,6 +692,17 @@ The terminal answers
 or
 .BR "err refused" .
 Events arrive on the socket and are never written into the terminal's input.
+With
+.B sub2
+in place of
+.B sub
+the client may also send what the element shows over the socket: each line after a
+.BR = .
+Only the sequence that places the element has to go through the terminal; lines that
+arrive before it are kept, up to 16 MiB in all. A terminal that does not know
+.B sub2
+refuses it, and is then asked with
+.BR sub .
 Without
 .BR $XDG_RUNTIME_DIR ,
 the root is
@@ -781,7 +798,9 @@ terminal.
 .B NTRM_PREVIEW
 Set to 1 for a text preview command. A first output line
 .B @@image PATH
-shows that image.
+shows that image. Lines
+.B @@info TEXT
+before anything else are shown above it, or above the text, at once.
 .TP
 .B FONT_SIZE
 "Family:size=N"; the font.

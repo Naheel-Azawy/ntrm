@@ -176,9 +176,9 @@ NAME is one word; N is always present, also when 0; everything else is a header 
 | `emit` | marked or current item values | `name view key` |
 | `click` | the item value | `view id button` (items without `run`) |
 | `menu` | the target items | `name entry view` |
-| `answer` | none, or the entered text or choice | `id button=ok\|cancel` |
+| `answer` | none, or the entered text or choice | `id button=ok\|cancel` (or `b1`..., or a key of `keys=`) |
 | `go` | the path crumb or sidebar value | `view from=path\|side` |
-| `drop` | dropped paths | `view target action=copy\|move` |
+| `drop` | dropped paths | `view target action=copy\|move\|link` |
 | `clip` | clipboard content | `kind=text\|files` |
 | `changed` | the path | none |
 | `focus`, `query` | the current value or query (only with `report=`) | `view` |
@@ -244,7 +244,7 @@ Over ssh, remote programs have neither key nor socket and cannot create elements
 - `:: term cursor=` and `:: term cursor-shape=` set the terminal cursor shape. On the command line, `--cursor` is the list cursor (`:: set`) and `--cursor-shape` the terminal cursor.
 - `:: window pos=off` hides an inline element without closing it.
 - Subscribers of an inline element send frame changes (`:: window ...`) over the socket, not through the terminal. The socket also carries the control events `@empty` and `@dismissed`, which scripts never receive.
-- The preview command of `preview-as=text` runs with `NTRM_PREVIEW=1`; a line `@@image PATH` as its first output shows that image.
+- The preview command of `preview-as=text` runs with `NTRM_PREVIEW=1`; a line `@@image PATH` as its first output shows that image. Lines `@@info TEXT` before anything else are shown above the text or image, as soon as they are written.
 - `-e` takes every following word as the command, so ntrm options must precede it.
 
 In tmux an inline element in the text flow also carries a token (`anchor=`, set
@@ -265,7 +265,7 @@ These serve programs that keep one view open and drive it, such as fmz.
 | `:: mark <<S` | Mark the listed values. |
 | `:: emit NAME` | Send `emit name=NAME` back, after earlier commands. |
 | `:: unbind all` | Restore the default keys. |
-| `:: ask ID kind=confirm|input|choice|pick|log ...` | Dialogs: `buttons="A|B"` (answer `button=b1..`), `danger`, `mono`, `wide`, `select=stem`, `free` (pick), `file`/`offset` (log). `:: ask ID close`. |
+| `:: ask ID kind=confirm|input|choice|pick|log ...` | Dialogs: `buttons="A|B"` (answer `button=b1..`), `danger`, `mono`, `wide`, `select=stem`, `free` (pick: what is typed and matches nothing is an answer; `free=typed`: so is what matches a choice in part), `keys="ctrl-u ..."` (each answers with what is chosen and `button=ctrl-u`), `file`/`offset` (log). `:: ask ID close`. |
 | `:: note TEXT id=I action=LABEL timeout=MS` | A note; its button sends `emit name=I`. |
 
 Settings: `path`, `path-home` (breadcrumbs; a click sends `go from=path`), `side-active`, `status-right`,

@@ -16,6 +16,8 @@ namespace X11 {
 	private extern void x_hints(X.Display d, X.Window w, int x, int y, int width, int height, int place);
 	[CCode (cname = "nt_x_screen")]
 	private extern void x_screen(X.Display d, out int w, out int h);
+	[CCode (cname = "nt_x_root_properties")]
+	private extern void x_root_properties(X.Display d);
 	[CCode (cname = "nt_x_add_state")]
 	private extern void x_add_state(X.Display d, X.Window w, string state);
 
@@ -37,6 +39,25 @@ namespace X11 {
 
 	public bool is_x11() {
 		return Gdk.Display.get_default() is Gdk.X11.Display;
+	}
+
+	public delegate void Told();
+	private Told? on_desktop = null;
+	private X.Atom desktop_atom = 0;
+
+	// `cb' runs when the user goes to another desktop (_NET_CURRENT_DESKTOP)
+	public void desktop_changed(owned Told cb) {
+		var d = Gdk.Display.get_default() as Gdk.X11.Display;
+		if (d == null) return;
+		bool first = on_desktop == null;
+		on_desktop = (owned) cb;
+		if (!first) return;
+		desktop_atom = x11_display(d).intern_atom("_NET_CURRENT_DESKTOP", false);
+		x_root_properties(x11_display(d));
+		d.xevent.connect((ev) => {
+			if (ev.type == X.EventType.PropertyNotify && ev.xproperty.atom == desktop_atom) on_desktop();
+			return false;
+		});
 	}
 
 	// false where it cannot be told (Wayland)

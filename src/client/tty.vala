@@ -94,6 +94,8 @@ namespace Tmux {
 		public int width = 80;
 		public int height = 24;
 		public bool visible = true;
+		public int cols = 0;   // of the terminal around, once shown_on found it
+		public int rows = 0;
 	}
 
 	public Info? query() {
@@ -138,11 +140,14 @@ namespace Tmux {
 
 	// is the pane on the screen of the client on `tty'
 	public bool shown_on(string tty, Info i) {
-		var clients = run({ "list-clients", "-F", "#{client_tty}\t#{window_id}" });
+		var clients = run({ "list-clients", "-F", "#{client_tty}\t#{window_id}\t#{client_width}\t#{client_height}" });
 		if (clients == null) return false;
 		foreach (var line in clients.split("\n")) {
 			var p = line.split("\t");
-			if (p.length == 2 && p[0] == tty) return p[1] == i.window;
+			if (p.length != 4 || p[0] != tty) continue;
+			i.cols = int.parse(p[2]);
+			i.rows = int.parse(p[3]);
+			return p[1] == i.window;
 		}
 		// list-clients has no window on old versions: the pane's own flags
 		return false;

@@ -175,6 +175,10 @@ window.bar .flush .bar-item:hover {
 
 /* ---- text, preview, dialog, note ------------------------------------ */
 
+.preview .info {
+    font-family: monospace;
+    padding: 4px 0 8px 0;
+}
 .textview, .textview text {
     background: transparent;
     color: inherit;

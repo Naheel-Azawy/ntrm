@@ -1,6 +1,71 @@
 using Gtk;
 
-// One pending icon for one Gtk.Image. The image is held through a
+// An icon of a fixed size. Gtk.Image has everything around it measured again
+// whenever it gets its picture, which is one more layout of a whole list each
+// time some icons arrive: this one is only drawn again
+public class IconPic : Gtk.Widget {
+	private Gdk.Paintable? pic = null;
+	private int side = 16;
+
+	static construct {
+		set_css_name("image");
+	}
+
+	public int pixel_size {
+		get { return this.side; }
+		set {
+			if (value == this.side) return;
+			this.side = value;
+			this.queue_resize();
+		}
+	}
+
+	public void show_picture(Gdk.Paintable? p) {
+		if (p == this.pic) return;
+		this.pic = p;
+		this.queue_draw();
+	}
+
+	public void show_name(string name) {
+		this.show_picture(Gtk.IconTheme.get_for_display(this.get_display()).lookup_icon(name, null, this.side,
+			this.scale_factor, this.get_direction(), (Gtk.IconLookupFlags) 0));
+	}
+
+	public void clear() { this.show_picture(null); }
+
+	// a symbolic icon has the color of the text, and any is dimmed when disabled
+	public override void css_changed(Gtk.CssStyleChange change) {
+		base.css_changed(change);
+		this.queue_draw();
+	}
+
+	public override void measure(Gtk.Orientation o, int for_size, out int min, out int nat,
+	                             out int min_base, out int nat_base) {
+		min = nat = this.side;
+		min_base = nat_base = -1;
+	}
+
+	public override void snapshot(Gtk.Snapshot s) {
+		if (this.pic == null) return;
+		double w = this.side, h = this.side, ratio = this.pic.get_intrinsic_aspect_ratio();
+		if (ratio > 1) h = w / ratio;
+		else if (ratio > 0) w = h * ratio;
+		bool dim = !this.is_sensitive();   // GTK's own way is a filter only Gtk.Image has
+		if (dim) s.push_opacity(0.4);
+		s.save();
+		s.translate({ (float) Math.floor((this.get_width() - w) / 2), (float) Math.floor((this.get_height() - h) / 2) });
+		if (this.pic is Gtk.SymbolicPaintable) {
+			var fg = this.get_color();
+			((Gtk.SymbolicPaintable) this.pic).snapshot_symbolic(s, w, h, { fg, fg, fg, fg });
+		} else {
+			this.pic.snapshot(s, w, h);
+		}
+		s.restore();
+		if (dim) s.pop();
+	}
+}
+
+// One pending icon for one IconPic. The image is held through a
 // WeakRef, not a strong reference: an item that gets deleted or replaced
 // (id-based replace, cmd=delete) while its icon is still queued must be
 // free to finalize, and the loader must notice that and skip the work.
@@ -80,14 +145,14 @@ class IconRequest {
 	public string? file    = null;
 	public bool    is_file = false; // no fallback icon if nothing resolves
 
-	public IconRequest(Gtk.Image image, string icon, int size) {
+	public IconRequest(IconPic image, string icon, int size) {
 		this.image_ref = WeakRef(image);
 		this.icon      = icon;
 		this.size      = size;
 	}
 
-	public Gtk.Image? image() {
-		return this.image_ref.get() as Gtk.Image;
+	public IconPic? image() {
+		return this.image_ref.get() as IconPic;
 	}
 }
 
@@ -113,7 +178,7 @@ class IconFileJob {
 // looked up and decoded (SVG rasterisation included) on the first draw.
 // With a few hundred desktop entries that is what made startup crawl.
 //
-// Now a row only creates an empty, fixed-size Gtk.Image (so the
+// Now a row only creates an empty, fixed-size IconPic (so the
 // layout is final immediately and doesn't shift when icons arrive) and
 // registers a request here. Requests are then handled like this:
 //
@@ -185,26 +250,26 @@ class IconLoader {
 	// for a name the theme doesn't have (GTK then shows its "missing"
 	// icon) and for symbolic icons (which GTK recolours to the theme's
 	// foreground color, something a plain pixbuf load wouldn't do).
-	private static void gtk_fallback(IconRequest r, Gtk.Image img) {
+	private static void gtk_fallback(IconRequest r, IconPic img) {
 		string name = r.icon.has_prefix("/") ? "application-x-executable" : r.icon;
-		img.set_from_icon_name(name);
-		img.set_pixel_size(r.size);
+		img.pixel_size = r.size;
+		img.show_name(name);
 	}
 
-	// Registers `img' (an empty Gtk.Image already given its size) to
+	// Registers `img' (an empty IconPic already given its size) to
 	// receive `icon' at `size' logical pixels. `urgent' (toolbar icons)
 	// jumps the queue.
-	public static uint image_gen(Gtk.Image img) {
+	public static uint image_gen(IconPic img) {
 		return (uint) (size_t) img.get_data<void*>("gen");
 	}
 
-	public static uint bump_gen(Gtk.Image img) {
+	public static uint bump_gen(IconPic img) {
 		uint g = image_gen(img) + 1;
 		img.set_data<void*>("gen", (void*) (size_t) g);
 		return g;
 	}
 
-	public void request(Gtk.Image img, string icon, int size, bool urgent = false, uint gen = 0) {
+	public void request(IconPic img, string icon, int size, bool urgent = false, uint gen = 0) {
 		if (size <= 0) return;
 		var r = new IconRequest(img, normalize(icon), size);
 		r.gen = gen;
@@ -223,7 +288,7 @@ class IconLoader {
 
 	// Like request(), for the icon of the file at `path' (its content
 	// type, as a file manager would show it: folder, image, text...).
-	public void request_file(Gtk.Image img, string path, int size, uint gen = 0, bool thumb = false) {
+	public void request_file(IconPic img, string path, int size, uint gen = 0, bool thumb = false) {
 		if (size <= 0 || path == "") return;
 		var r = new IconRequest(img, "", size);
 
@@ -489,13 +554,13 @@ class IconLoader {
 		}
 	}
 
-	private void apply(IconRequest r, Gtk.Image img, Gdk.Paintable? pb) {
+	private void apply(IconRequest r, IconPic img, Gdk.Paintable? pb) {
 		if (r.gen != 0 && image_gen(img) != r.gen) return;
 		if (pb == null) {
 			if (!r.is_file) gtk_fallback(r, img);
 		} else {
-			img.set_from_paintable(pb);
 			img.pixel_size = r.size;
+			img.show_picture(pb);
 		}
 	}
 

@@ -11,6 +11,8 @@ class Preview : Gtk.Box {
 	private Cancellable? cancel = null;
 	private uint timeout_id = 0;
 	private string last = "";
+	private Gtk.Label info;     // what the command says about the item
+	private uint wait_id = 0;
 	private const int CAP = 1024 * 1024;
 
 	public Preview(View view, bool as_term) {
@@ -19,6 +21,11 @@ class Preview : Gtk.Box {
 		this.as_term = as_term && view.screen.host.depth() < Limit.DEPTH;
 		this.add_css_class("preview");
 		if (!this.as_term) {
+			this.info = label("", "info");
+			this.info.visible = false;
+			this.info.wrap = true;
+			this.info.wrap_mode = Pango.WrapMode.WORD_CHAR;
+			this.append(this.info);
 			this.sw.vexpand = true;
 			this.sw.hexpand = true;
 			this.append(this.sw);
@@ -46,6 +53,8 @@ class Preview : Gtk.Box {
 		var l = new SubprocessLauncher(SubprocessFlags.STDOUT_PIPE | SubprocessFlags.STDERR_MERGE);
 		l.set_environ(Environ.set_variable(child_environment(), "NTRM_PREVIEW", "1", true));
 		l.set_cwd(cwd);
+		// a group of its own: what it started ends with it
+		l.set_child_setup(() => { Posix.setpgid(0, 0); });
 		try {
 			this.proc = l.spawnv(argv);
 		} catch (Error e) {
@@ -56,30 +65,80 @@ class Preview : Gtk.Box {
 		var p = this.proc;
 		this.timeout_id = Timeout.add(5000, () => {
 			this.timeout_id = 0;
-			p.force_exit();
+			end_group(p);
 			return false;
 		});
 		this.collect.begin(p.get_stdout_pipe(), this.cancel);
 	}
 
+	private static void end_group(Subprocess p) {
+		unowned string? id = p.get_identifier();
+		int pid = id == null ? 0 : int.parse(id);
+		if (pid > 1) Posix.kill((Posix.pid_t) (-pid), Posix.Signal.KILL);
+		p.force_exit();
+	}
+
+	// Leading lines `@@info TEXT' go above the rest, as soon as they are there.
+	// Returns where the rest begins, or -1 while that is not known
+	private int read_info(string text, bool complete) {
+		int at = 0;
+		var s = new StringBuilder();
+		while (true) {
+			string rest = text.substring(at);
+			if (!rest.has_prefix("@@info ")) {
+				if (!complete && "@@info ".has_prefix(rest)) return -1;
+				break;
+			}
+			int end = rest.index_of_char('\n');
+			if (end < 0 && !complete) return -1;
+			if (end < 0) end = rest.length;
+			if (s.len > 0) s.append_c('\n');
+			s.append(printable(rest.substring(7, end - 7)));
+			at = int.min(at + end + 1, text.length);
+		}
+		this.info.label = s.str;
+		this.info.visible = s.len > 0;
+		return at;
+	}
+
+	private void clear_content() {
+		if (this.pic != null) this.pic.paintable = null;
+		if (this.tv != null) this.tv.buffer.text = "";
+	}
+
 	private async void collect(InputStream s, Cancellable c) {
 		var buf = new ByteArray();
+		bool known = false;
 		var p = this.proc;
 		try {
 			while (buf.len < CAP) {
 				var b = yield s.read_bytes_async(65536, Priority.DEFAULT, c);
 				if (b.get_size() == 0) break;
 				buf.append(b.get_data());
+				if (!known && !c.is_cancelled()) {
+					uint8[] part = buf.data[0:uint.min(buf.len, 4096)];
+					part += 0;
+					known = this.read_info(((string) part).make_valid(), false) >= 0;
+					// what is shown below is still the item before: not for long
+					if (known && this.wait_id == 0) this.wait_id = Timeout.add(150, () => {
+						this.wait_id = 0;
+						this.clear_content();
+						return false;
+					});
+				}
 			}
 		} catch (Error e) {
 			return;
 		}
 		if (c.is_cancelled()) return;
-		p.force_exit();
+		end_group(p);
 		uint8[] z = { 0 };
 		buf.append(z);
 		string text = ((string) buf.data).make_valid();
+		text = text.substring(this.read_info(text, true));
 		int end = text.index_of_char('\n');
+		if (this.wait_id != 0) Source.remove(this.wait_id);
+		this.wait_id = 0;
 		if (text.has_prefix("@@image ")) this.set_image(text.substring(8, (end < 0 ? text.length : end) - 8));
 		else this.set_text(text);
 	}
@@ -121,7 +180,9 @@ class Preview : Gtk.Box {
 		if (this.image != null) this.image.cancel.cancel();
 		this.image = null;
 		if (this.cancel != null) this.cancel.cancel();
-		if (this.proc != null) this.proc.force_exit();
+		if (this.proc != null) end_group(this.proc);
+		if (this.wait_id != 0) Source.remove(this.wait_id);
+		this.wait_id = 0;
 		if (this.timeout_id != 0) Source.remove(this.timeout_id);
 		this.timeout_id = 0;
 		this.proc = null;
@@ -144,11 +205,13 @@ class Dialog : Gtk.Box {
 	private string kind;
 	private Gtk.Entry? entry = null;
 	private Gtk.ListBox? choices = null;
+	private bool typed_first = false;   // free=typed: a choice only by its whole name
 	private string[] values = {};
 	private Gtk.Button? ok_b = null;
 	private Gtk.Button? cancel_b = null;
 	private Gtk.Button[] extra = {};
 	private bool free = false;
+	private string[] keys = {};   // each answers like a button
 	private bool stem = false;
 	private Gtk.TextView? log = null;
 	private string log_file = "";
@@ -164,6 +227,7 @@ class Dialog : Gtk.Box {
 		this.view = view;
 		this.id = c.arg(0, "ask");
 		this.kind = c.get("kind", "confirm");
+		foreach (var k in c.get("keys").split(" ")) if (k != "") this.keys += k;
 		this.halign = Gtk.Align.CENTER;
 		this.valign = Gtk.Align.CENTER;
 		this.add_css_class("dialog");
@@ -267,7 +331,8 @@ class Dialog : Gtk.Box {
 		}
 		this.choices.row_activated.connect(() => this.done(true));
 		if (this.kind == "pick") {
-			this.free = on(c, "free");
+			this.typed_first = c.get("free") == "typed";
+			this.free = this.typed_first || on(c, "free");
 			this.width_request = int.min(c.get("wide") != "" ? 520 : 360, int.max(240, this.view.get_width() - 60));
 			this.entry = new Gtk.Entry();
 			this.entry.placeholder_text = this.free ? "Type or choose" : "Search";
@@ -284,6 +349,11 @@ class Dialog : Gtk.Box {
 	}
 
 	private Gtk.ListBoxRow? first_row() {
+		if (this.typed_first && this.entry.text != "") {
+			for (int i = 0; i < this.values.length; i++)
+				if (this.values[i].casefold() == this.entry.text.casefold()) return this.choices.get_row_at_index(i);
+			return null;
+		}
 		for (int i = 0; i < this.values.length; i++) {
 			if (Match.score(this.values[i], this.entry.text, "fuzzy", this.entry.text.down() != this.entry.text) >= 0)
 				return this.choices.get_row_at_index(i);
@@ -391,6 +461,12 @@ class Dialog : Gtk.Box {
 	}
 
 	public bool key(string key) {
+		if (key in this.keys) {
+			var r = this.choices == null ? null : this.choices.get_selected_row();
+			this.view.answered(this.id, true, r != null ? this.values[r.get_index()] :
+				this.entry != null ? this.entry.text : null, key);
+			return true;
+		}
 		if (key == "esc" || key == "ctrl-c") {
 			this.done(false);
 			return true;

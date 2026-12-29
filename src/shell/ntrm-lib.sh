@@ -22,19 +22,14 @@ nt_quote() {
 	printf '"%s"\n' "$(printf '%s' "$1" | tr '\n' ' ' | sed 's/\\/\\\\/g; s/"/\\"/g')"
 }
 
+# Nobody outside can guess the end mark, so the data need not be searched for
+# it. Taken once: subshells share it
+NT_SENT=NT$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+
 nt_block() {
-	nt_d=$(cat; echo .)
-	nt_d=${nt_d%.}
-	while :; do
-		nt_s=NT$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
-		printf '%s\n' "$nt_d" | grep -qxF "$nt_s" || break
-	done
-	printf ':: %s <<%s\n' "$1" "$nt_s"
-	if [ -n "$nt_d" ]; then
-		printf '%s' "$nt_d"
-		case $nt_d in *"$nt_nl") ;; *) echo ;; esac
-	fi
-	printf '%s\n' "$nt_s"
+	printf ':: %s <<%s\n' "$1" "$NT_SENT"
+	awk 1   # as it is, with the line end that the last line may lack
+	printf '%s\n' "$NT_SENT"
 }
 
 nt_items() {

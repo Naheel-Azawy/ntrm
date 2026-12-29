@@ -17,6 +17,7 @@ class Relay {
 	private bool display_only;
 
 	private int sock = -1;
+	private bool direct = false;   // the terminal takes content over the socket
 	private LineReader? from_term = null;
 	private EventReader events = new EventReader();
 	private Writer? to_term = null;
@@ -113,9 +114,16 @@ class Relay {
 	}
 
 	private bool subscribe() {
+		// a terminal started before an update knows the first form only
+		this.direct = this.connect_as("sub2");
+		return this.direct || this.connect_as("sub");
+	}
+
+	private bool connect_as(string verb) {
+		if (this.sock >= 0) Posix.close(this.sock);
 		this.sock = Sys.connect(this.dir + "/sock");
 		if (this.sock < 0) return false;
-		string hello = "sub %s %s %s\n".printf(this.key, this.id, this.term_tty);
+		string hello = "%s %s %s %s\n".printf(verb, this.key, this.id, this.term_tty);
 		if (Posix.write(this.sock, hello, hello.length) != hello.length) return false;
 		var got = new StringBuilder();
 		uint8 c = 0;
@@ -169,7 +177,9 @@ class Relay {
 		if (c.has("pos") && this.open && (c.get("pos") == "off" || this.put_away)) {
 			this.flush();
 			this.put_away = c.get("pos") == "off";
-			this.send_frame(":: window pos=" + Lex.word(this.put_away ? "off" : this.tmux ? this.tmux_pos() : c.get("pos")));
+			// the pane may have moved or changed its size meanwhile
+			if (this.tmux && !this.put_away) this.show_again();
+			else this.send_frame(":: window pos=" + Lex.word(this.put_away ? "off" : c.get("pos")));
 			return null;
 		}
 		if (c.has("size")) this.size = c.get("size");
@@ -211,19 +221,16 @@ class Relay {
 		this.send_frame(l.str);
 	}
 
-	// where a shown-again element belongs in a tmux pane
-	private string tmux_pos() {
-		return "%d,%d".printf(this.pane.left, this.pane.top);
-	}
-
 	private void line(string l) {
 		var f = this.filter_line(l);
 		if (f == null) return;
 		this.pending.add(f);
 		this.pending_bytes += f.length + 1;
+		// a list is shown when it is complete: do not wake the terminal before
 		// a display-only run sends once, when its input is complete
 		if (this.pending_bytes >= CHUNK && !this.display_only) this.flush();
-		else if (this.flush_id == 0 && !this.display_only) this.flush_id = Timeout.add(16, () => {
+		else if (this.flush_id == 0 && !this.display_only) this.flush_id = Timeout.add(this.direct ? 3 : 16, () => {
+			if (this.direct && this.sentinel != "") return true;
 			this.flush_id = 0;
 			this.flush();
 			return false;
@@ -235,10 +242,26 @@ class Relay {
 		this.flush_id = 0;
 		if (this.pending.length == 0) return;
 		var lines = new GenericArray<string>();
-		if (!this.open) this.reserve(lines);
+		bool first = !this.open;
+		if (first) this.reserve(lines);
 		foreach (unowned string l in this.pending.data) lines.add(l);
 		this.pending.length = 0;
 		this.pending_bytes = 0;
+
+		// only what creates the element has to go through the terminal, which
+		// takes a frame or two, and which tmux cuts off for a hidden pane
+		int next = 0;
+		if (this.direct) {
+			if (first) {
+				var head = new StringBuilder();
+				while (next < lines.length && head.len < CHUNK) head.append(lines[next++]).append_c('\n');
+				this.send(head.str);
+			}
+			var rest = new StringBuilder();
+			for (; next < lines.length; next++) rest.append_c('=').append(lines[next]).append_c('\n');
+			if (rest.len > 0) this.to_term.write(rest.str);
+			return;
+		}
 
 		var chunk = new StringBuilder();
 		foreach (unowned string l in lines.data) {
@@ -340,7 +363,8 @@ class Relay {
 				// what stays behind is placed by its marks alone
 				if (!this.display_only) frame += " pos=%d,%d".printf(this.pane.left, this.pane.top + row - 1);
 			} else if (this.mode == "replace") {
-				frame = ":: window size=%dx%d pos=%d,%d".printf(this.pane.width, this.pane.height, this.pane.left, this.pane.top);
+				if (this.pane.cols == 0) Tmux.shown_on(this.term_tty, this.pane);
+				frame = ":: window size=%dx%d pos=%d,%d".printf(this.pane.width, this.pane.height, this.pane.left, this.pane.top) + this.edges();
 			} else {
 				var p = this.pos.split(",");
 				int x = p.length == 2 ? int.parse(p[0]) : 0;
@@ -356,6 +380,9 @@ class Relay {
 		lines.add(frame);
 		// held for another program, which keeps the keyboard
 		if (this.inv.hold) lines.add(":: window modal=off");
+		// relative names mean our directory, not the one of the terminal
+		if (this.inv.kind != Kind.SHOW && this.inv.setting("base") == "")
+			lines.add(":: set base=" + Lex.quote(Environment.get_current_dir()));
 		if (this.inv.id != "" && this.inv.kind == Kind.SHOW) lines.add(":: clear");
 	}
 
@@ -435,6 +462,21 @@ class Relay {
 		});
 	}
 
+	// How far a cover of the whole pane is from the edges of the terminal. When
+	// that changes its size the cover follows at once; tmux tells us later
+	private string edges() {
+		if (this.mode != "replace" || this.pane.cols == 0) return "";
+		return " edges=%d,%d,%d,%d".printf(this.pane.left, this.pane.top,
+			int.max(0, this.pane.cols - this.pane.left - this.pane.width),
+			int.max(0, this.pane.rows - this.pane.top - this.pane.height));
+	}
+
+	private void show_again() {
+		this.hidden = true;   // so that moved() sends the place in any case
+		this.moved();
+		if (this.hidden) this.send_frame(":: window pos=off");
+	}
+
 	private void moved() {
 		if (!this.open || this.put_away) return;
 		var now = Tmux.query();
@@ -446,12 +488,17 @@ class Relay {
 			return;
 		}
 		int dx = now.left - this.pane.left, dy = now.top - this.pane.top;
-		if (!this.hidden && dx == 0 && dy == 0 && now.width == this.pane.width && now.height == this.pane.height) return;
+		if (!this.hidden && dx == 0 && dy == 0 && now.width == this.pane.width && now.height == this.pane.height &&
+		    now.cols == this.pane.cols && now.rows == this.pane.rows) return;
 		int row, col, w, h;
 		this.element_size(out w, out h);
 		Tty.cursor(this.tty, out row, out col);
 		w = int.min(w, now.width);
 		h = int.min(h, now.height);
+		if (this.mode == "replace") {
+			w = now.width;
+			h = now.height;
+		}
 		int x = 0, y = this.mode == "replace" ? 0 : int.min(row - 1, now.height - h);
 		// a place that was asked for stays, relative to the pane
 		var at = this.pos.split(",");
@@ -461,14 +508,21 @@ class Relay {
 		}
 		this.pane = now;
 		this.hidden = false;
-		this.send_frame(":: window size=%dx%d pos=%d,%d".printf(w, h, now.left + x, now.top + y));
+		this.send_frame(":: window size=%dx%d pos=%d,%d".printf(w, h, now.left + x, now.top + y) + this.edges());
 	}
 
 	// ---- the end -------------------------------------------------------
 
 	private void end() {
 		if (this.flush_id != 0 || this.pending.length > 0) this.flush();
-		if (this.open && !this.display_only) this.send(":: close\n");
+		if (this.open && !this.display_only) {
+			// both ways: whichever arrives first finds the element
+			if (this.direct) {
+				this.to_term.write("=:: close\n");
+				this.to_term.flush();
+			}
+			this.send(":: close\n");
+		}
 		this.release();
 		if (this.follow_pid != 0) {
 			Posix.kill((Posix.pid_t) this.follow_pid, Posix.Signal.TERM);

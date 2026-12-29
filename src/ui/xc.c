@@ -14,6 +14,13 @@ void nt_x_hints(Display *d, Window w, int x, int y, int width, int height, int p
 	XSetWMNormalHints(d, w, &h);
 }
 
+/* the properties of the root window too, on top of what is selected already */
+void nt_x_root_properties(Display *d) {
+	XWindowAttributes a;
+	if (XGetWindowAttributes(d, DefaultRootWindow(d), &a))
+		XSelectInput(d, DefaultRootWindow(d), a.your_event_mask | PropertyChangeMask);
+}
+
 void nt_x_screen(Display *d, int *w, int *h) {
 	*w = DisplayWidth(d, DefaultScreen(d));
 	*h = DisplayHeight(d, DefaultScreen(d));

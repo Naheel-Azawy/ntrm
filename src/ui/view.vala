@@ -33,7 +33,7 @@ class View : Gtk.Box {
 	private Gtk.Box status = hbox(12);
 	private Gtk.Label status_right;
 	private Gtk.Box empty_box = vbox(12);
-	private Gtk.Image empty_img = new Gtk.Image();
+	private IconPic empty_img = new IconPic();
 	private HashTable<string, string> remembered = new HashTable<string, string>(str_hash, str_equal);
 	private bool search_open = false;
 	private bool editing_path = false;
@@ -733,7 +733,7 @@ class View : Gtk.Box {
 		}
 		if (found) this.sel.selected = pos;
 		else if (arr.length > 0) this.sel.selected = 0;
-		if (this.layout != null && arr.length > 0 && changed && !this.stay_once) this.layout.scroll(this.sel.selected);
+		if (this.layout != null && arr.length > 0 && (changed || !found) && !this.stay_once) this.layout.scroll(this.sel.selected);
 		this.stay_once = false;
 	}
 
@@ -789,7 +789,7 @@ class View : Gtk.Box {
 			b.focusable = false;
 			var box = hbox(10);
 			if (it.icon != "") {
-				var img = new Gtk.Image();
+				var img = new IconPic();
 				img.pixel_size = 16;
 				this.screen.icons.request(img, it.icon, 16, true);
 				box.append(img);
@@ -942,7 +942,7 @@ class View : Gtk.Box {
 			var b = new Gtk.Button();
 			var box = hbox(4);
 			if (it.icon != "") {
-				var img = new Gtk.Image();
+				var img = new IconPic();
 				img.pixel_size = 16;
 				this.screen.icons.request(img, it.icon, 16, true);
 				box.append(img);
@@ -1029,6 +1029,8 @@ class View : Gtk.Box {
 		return (Item?) this.sel.selected_item;
 	}
 
+	private int64 moved_at = 0;
+
 	private void cursor_moved() {
 		if (this.closed) return;
 		this.update_status();
@@ -1037,7 +1039,11 @@ class View : Gtk.Box {
 			this.emit(new Event("focus").key("view", this.view_name).value(this.value_of(cur)));
 		if (this.get_str("preview") == "" || this.get_str("preview-at") == "off" || this.remembered["preview"] == "off") return;
 		if (this.preview_id != 0) Source.remove(this.preview_id);
-		this.preview_id = Timeout.add(90, () => {
+		// one step shows its preview at once, a held key only where it stops
+		int64 now = get_monotonic_time();
+		bool held = now - this.moved_at < 150 * 1000;
+		this.moved_at = now;
+		this.preview_id = Timeout.add(held ? 80 : 10, () => {
 			this.preview_id = 0;
 			this.show_preview();
 			return false;
@@ -1298,7 +1304,7 @@ class View : Gtk.Box {
 			check.width_chars = 1;
 			Gtk.Widget mark = check;
 			if (m.icon != "") {
-				var img = new Gtk.Image();
+				var img = new IconPic();
 				img.pixel_size = 16;
 				this.screen.icons.request(img, m.icon, 16, true);
 				mark = img;
@@ -1363,6 +1369,9 @@ class View : Gtk.Box {
 		pop.halign = p.x < this.ov.get_width() / 2 ? Gtk.Align.START : Gtk.Align.END;
 		pop.closed.connect(() => Idle.add(() => {
 			if (this.menu == pop) this.menu = null;
+			// GTK may still take it for what is under the pointer, and crashes
+			// at the next layout when that has no window: it looks again now
+			pop.sensitive = false;
 			pop.unparent();
 			if (!this.closed && this.dialog == null) this.focus_view();
 			return false;

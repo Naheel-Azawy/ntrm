@@ -329,6 +329,41 @@ check key-command "1 1 0 0 1" "$(cat keyed.out 2>/dev/null)"
 wait $TP
 check key-usage "2 2 1" "$(ntrm key 2>/dev/null; echo $?) $(ntrm key --pid=x esc 2>/dev/null; echo $?) $(ntrm key --pid=1 esc; echo $?)"
 
+# a choice in part is not what was typed; a key of a dialog answers with its line
+cat >pick.sh <<'S'
+eval "$(ntrm shell-lib)"
+printf 'Folder\nFile\n' | nt_block 'ask p kind=pick free=typed'
+nt_event; a="$ev_button $ev_vals"
+printf 'sda\nsdb\n' | nt_block 'ask q kind=pick free=on keys="ctrl-u"'
+nt_event; echo "$a, $ev_button $ev_vals" >pick.out
+S
+timeout 20 ntrm exec --window sh pick.sh >/dev/null 2>&1 &
+TP=$!
+win; sleep 0.5; key f; key i; key Return; sleep 0.7; key Down; key ctrl+u; waitfile pick.out
+check pick-typed-key "ok fi, ctrl-u sdb" "$(cat pick.out 2>/dev/null)"
+wait $TP
+
+# a terminal lets go of the directory it was opened in; its program does not
+if [ -z "$WL" ]; then
+	mkdir -p busy
+	(cd busy && exec timeout 20 ntrm term -e sh -c 'pwd >../busy.pwd; sleep 4') >/dev/null 2>&1 &
+	TP=$!
+	waitfile busy.pwd; sleep 0.7
+	check term-leaves-directory "$T/busy /" "$(cat busy.pwd) $(readlink "/proc/$(pgrep -nx ntrm-ui)/cwd")"
+	wait $TP
+fi
+
+# much content, sent beside the terminal stream, arrives whole and in order
+cat >many.sh <<'S'
+{ seq 3000; echo ':: bind ctrl-t emit last'; echo ':: set cursor=2999'; } | ntrm script --inline >many.ev &
+sleep 2; ntrm key ctrl-t; sleep 0.3; ntrm key enter; sleep 0.5; cp many.ev many.out; ntrm key esc; wait
+S
+timeout 20 ntrm term -e sh many.sh >/dev/null 2>&1 &
+TP=$!
+waitfile many.out; sleep 0.2
+check inline-many 2 "$(grep -c '^3000$' many.out)"
+wait $TP
+
 # a small file that unpacks to 1.2 GB is shown, in little memory
 if [ -z "$WL" ] && command -v python3 >/dev/null; then
 	python3 - >bomb.png <<'S'

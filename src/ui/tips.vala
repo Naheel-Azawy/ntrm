@@ -7,6 +7,8 @@ namespace Tips {
 	private static double last_x = -1;
 	private static double last_y = -1;
 	private static bool known = false;
+	private static uint hidden_at = uint.MAX;   // `moves' when the window was left
+	private static unowned Gtk.Widget? shown = null;
 
 	// GTK reports a pointer that rests too (on entering, on a new layout):
 	// only a change of place counts
@@ -31,12 +33,46 @@ namespace Tips {
 		motion.enter.connect((x, y) => seen(x, y));
 		motion.motion.connect((x, y) => seen(x, y));
 		((Gtk.Widget) win).add_controller(motion);
+		// A window manager that hides the window (another workspace) sends no
+		// leave event that GTK would act on, and the tooltip is a window too
+		win.notify["is-active"].connect(() => { if (!win.is_active) hide(); });
+		((Gtk.Widget) win).unmap.connect(() => hide());
+		// a bar is on all of them, and stays as it is
+		X11.desktop_changed(hide);
+	}
+
+	// to be called when a tooltip was given its text
+	public void showing(Gtk.Widget w) {
+		if (shown != w) {
+			forget(shown);
+			shown = w;
+			w.weak_ref(gone);
+		}
+	}
+
+	private void gone(Object o) { shown = null; }
+
+	private void forget(Gtk.Widget? w) {
+		if (w != null) w.weak_unref(gone);
+		shown = null;
+	}
+
+	private void hide() {
+		hidden_at = moves;
+		var w = shown;
+		forget(w);
+		// GTK takes a tooltip down when its widget is unmapped, and has no
+		// other call for it
+		if (w != null && w.get_mapped() && w.get_child_visible()) {
+			w.set_child_visible(false);
+			w.set_child_visible(true);
+		}
 	}
 
 	// from now, the pointer has to move again
 	public void fresh(Gtk.Widget w) { w.set_data<uint>("ntrm-tip-born", moves); }
 
-	public bool ready(Gtk.Widget w) { return moves != w.get_data<uint>("ntrm-tip-born"); }
+	public bool ready(Gtk.Widget w) { return moves != w.get_data<uint>("ntrm-tip-born") && moves != hidden_at; }
 
 	// in place of `tooltip_text'; may be called again with another text
 	public void set(Gtk.Widget w, string text) {
@@ -48,6 +84,7 @@ namespace Tips {
 				unowned string? t = s.get_data<string>("ntrm-tip");
 				if (t == null || t == "" || (!kb && !ready(s))) return false;
 				tt.set_text(t);
+				showing(s);
 				return true;
 			});
 		}

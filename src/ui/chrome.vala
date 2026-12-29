@@ -25,8 +25,8 @@ RowBox? row_at(Gtk.Widget w, double x, double y) {
 	return null;
 }
 
-Gtk.Image icon_image(View view, string name, int size) {
-	var img = new Gtk.Image();
+IconPic icon_image(View view, string name, int size) {
+	var img = new IconPic();
 	img.pixel_size = size;
 	view.screen.icons.request(img, name, size, true);
 	return img;
@@ -199,25 +199,76 @@ bool same_place(File f, string target) {
 
 // files dropped on a widget that stands for a place
 void drop_on(View view, Gtk.Widget w, string target) {
-	var dt = new Gtk.DropTarget(typeof(Gdk.FileList), Gdk.DragAction.COPY | Gdk.DragAction.MOVE);
-	dt.drop.connect((val, x, y) => {
-		var list = (Gdk.FileList) val.get_boxed();
-		bool move = dt.current_drop != null && dt.current_drop.drag != null &&
-			dt.current_drop.drag.selected_action == Gdk.DragAction.MOVE;
-		var e = new Event("drop").key("view", view.view_name).key("target", target)
-			.key("action", move ? "move" : "copy");
-		int n = 0;
-		foreach (var f in list.get_files()) {
-			string? p = f.get_path();
-			if (p == null || p.index_of_char('\n') >= 0 || same_place(f, target)) continue;
-			e.value(p);
-			n++;
+	Drops.accept(w, view, (x, y) => target);
+}
+
+const Gdk.DragAction DROPS = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK;
+
+// Dropped files, with the rules of Nautilus and Windows Explorer: onto the same
+// file system they are moved, onto another one copied. Ctrl copies, Shift
+// moves, Alt or Ctrl+Shift links
+namespace Drops {
+	internal delegate string TargetAt(double x, double y);
+
+	private uint64 device(string path) {
+		Posix.Stat st;
+		return Posix.stat(path, out st) == 0 ? (uint64) st.st_dev : uint64.MAX;
+	}
+
+	private Gdk.DragAction wanted(Gtk.DropTarget dt, Gdk.FileList? list, string target) {
+		var drop = dt.current_drop;
+		if (drop == null) return Gdk.DragAction.COPY;
+		var can = drop.get_actions() & DROPS;
+		var kb = drop.device.get_seat() == null ? null : drop.device.get_seat().get_keyboard();
+		var mod = kb == null ? 0 : kb.modifier_state;
+		bool ctrl = (mod & Gdk.ModifierType.CONTROL_MASK) != 0, shift = (mod & Gdk.ModifierType.SHIFT_MASK) != 0;
+		Gdk.DragAction want;
+		if (ctrl && shift || (mod & Gdk.ModifierType.ALT_MASK) != 0) want = Gdk.DragAction.LINK;
+		else if (ctrl) want = Gdk.DragAction.COPY;
+		else if (shift) want = Gdk.DragAction.MOVE;
+		// one action left: the source or the compositor has seen the keys
+		else if (can == Gdk.DragAction.COPY || can == Gdk.DragAction.MOVE || can == Gdk.DragAction.LINK) return can;
+		else {
+			want = Gdk.DragAction.MOVE;
+			uint64 dev = device(target);
+			if (list != null) foreach (var f in list.get_files()) {
+				string? p = f.get_path();
+				// the file itself, not what a link points to
+				string? dir = p == null ? null : Path.get_dirname(p);
+				if (dir == null || device(dir) != dev) want = Gdk.DragAction.COPY;
+			}
 		}
-		if (n == 0) return false;
-		view.emit(e);
-		return true;
-	});
-	w.add_controller(dt);
+		return want;
+	}
+
+	internal void accept(Gtk.Widget w, View view, owned TargetAt target_at) {
+		var dt = new Gtk.DropTarget(typeof(Gdk.FileList), DROPS);
+		dt.preload = true;   // what is dragged decides what is offered
+		dt.motion.connect((x, y) => {
+			var v = dt.get_value();
+			var a = wanted(dt, v == null ? null : (Gdk.FileList) v.get_boxed(), target_at(x, y));
+			var can = dt.current_drop == null ? a : dt.current_drop.get_actions();
+			return (a & can) != 0 ? a : can & DROPS;
+		});
+		dt.drop.connect((val, x, y) => {
+			var list = (Gdk.FileList) val.get_boxed();
+			string target = target_at(x, y);
+			var a = wanted(dt, list, target);
+			var e = new Event("drop").key("view", view.view_name).key("target", target)
+				.key("action", a == Gdk.DragAction.MOVE ? "move" : a == Gdk.DragAction.LINK ? "link" : "copy");
+			int n = 0;
+			foreach (var f in list.get_files()) {
+				string? p = f.get_path();
+				if (p == null || p.index_of_char('\n') >= 0 || same_place(f, target)) continue;
+				e.value(p);
+				n++;
+			}
+			if (n == 0) return false;
+			view.emit(e);
+			return true;
+		});
+		w.add_controller(dt);
+	}
 }
 
 // ---- sidebar -----------------------------------------------------------
