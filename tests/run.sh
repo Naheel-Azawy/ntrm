@@ -382,6 +382,16 @@ check own-background "rgb:ffff/ffff/ffff rgb:0000/0000/0000 " "$(cat osc2.out)"
 GTK_THEME=no-such-theme timeout 20 ntrm term -e true >/dev/null 2>&1
 check theme-missing 0 $?
 
+# a search box that comes where a path bar was takes what is typed
+(printf ':: window title=t\n:: set path=/tmp status=x\n:: bind f5 emit go\nalpha\nbeta\n'; sleep 3
+ printf ':: set path=\n:: items list=b <<E\ngamma\ndelta\nE\n'; sleep 5) |
+	timeout 20 ntrm script --window >path.out 2>/dev/null &
+TP=$!
+win; sleep 3.2
+key e; key l; key Return
+check typed-after-path 1 "$(grep -c delta path.out)"
+wait $TP
+
 # colors of its own reach all of a window; what matches is tinted, and only that
 if [ -z "$WL" ] && command -v xwd >/dev/null && command -v python3 >/dev/null; then
 	cat >px.py <<'S'

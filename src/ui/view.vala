@@ -582,7 +582,11 @@ class View : Gtk.Box {
 		this.searching = this.get_str("search", lay == "list" || lay == "grid" || lay == "table" ? "fuzzy" : "off") != "off";
 		bool paths = this.get_str("path") != "";
 		bool search_shown = paths ? this.search_open || this.editing_path || this.entry.text != "" : this.searching;
+		bool take = search_shown && !this.entry.visible && this.dialog == null &&
+			(this.has_focus || this.get_focus_child() != null);
 		this.entry.visible = search_shown;
+		// it came in the place of the path bar: what is typed goes to it
+		if (take) this.entry.grab_focus_without_selecting();
 		if (this.pathbar != null) this.pathbar.visible = paths && !search_shown;
 		this.entry.placeholder_text = this.get_str("placeholder");
 		this.prompt_lbl.label = this.get_str("prompt");
@@ -1985,7 +1989,8 @@ class View : Gtk.Box {
 			this.screen.type_in(this.get_str("type-to"), u.to_string());
 			return true;
 		}
-		if (paths && !this.entry.visible && this.searching && u > 32 && u != 127 &&
+		bool away = this.entry.visible && this.entry.get_focus_child() == null;
+		if ((paths && !this.entry.visible || away) && this.searching && u > 32 && u != 127 &&
 		    (state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK)) == 0) {
 			this.open_search(u.to_string());
 			return true;
