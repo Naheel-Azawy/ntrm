@@ -466,13 +466,11 @@ public class TermSurface : Gtk.Box {
 			font.set_family((font.get_family() ?? "monospace") + ",ntrm-arabic");
 		}
 		this.vte.set_font(font);
-		Gdk.RGBA fg = {}, bg = {};
-		fg.parse("#ffffff");
-		bg.parse("#000000");
-		Gdk.RGBA[] pal = new Gdk.RGBA[16];
-		for (int i = 0; i < 16; i++) if (!pal[i].parse(c.palette[i])) pal[i].parse("#808080");
+		Gdk.RGBA fg, bg;
+		var pal = c.term_colors(out fg, out bg);
 		this.vte.set_colors(fg, bg, pal);
-		this.vte.set_clear_background(false);
+		// the window behind has the theme's color, or lets through what it covers
+		this.vte.set_clear_background(c.background != "");
 		this.vte.scrollback_lines = c.scrollback;
 		this.vte.bold_is_bright = true;
 		this.vte.enable_bidi = c.bidi;

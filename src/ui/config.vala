@@ -2,10 +2,33 @@
 
 class Config : Object {
 	public string font = "monospace 12";
-	public string[] palette = {
+	public string[] palette = {};      // empty: one of the two below
+	public string background = "";     // "": the theme's
+	public string foreground = "";
+
+	private const string[] ON_DARK = {
 		"#000000", "#b90101", "#01b901", "#b9b901", "#0101d7", "#b901b9", "#01b9b9", "#cfcfcf",
 		"#747474", "#e60101", "#01e601", "#e6e601", "#5454e6", "#e601e6", "#01e6e6", "#e6e6e6"
 	};
+	// the same colors, dark enough to be read on white
+	private const string[] ON_LIGHT = {
+		"#1e1e1e", "#b3141c", "#1a7a32", "#8a6100", "#1a4fb8", "#8b2f9b", "#0b7285", "#b4b4b4",
+		"#6b6b6b", "#d81b28", "#23913f", "#a87600", "#3271e0", "#ab46bd", "#1389a0", "#e4e4e4"
+	};
+
+	// what a terminal is drawn with
+	public Gdk.RGBA[] term_colors(out Gdk.RGBA fg, out Gdk.RGBA bg) {
+		var t = Theme.now();
+		bg = t.bg;
+		fg = t.fg;
+		if (this.background != "" && bg.parse(this.background) && this.foreground == "" &&
+		    Theme.is_dark(bg) != t.dark) fg.parse(Theme.is_dark(bg) ? "#ffffff" : "#000000");
+		if (this.foreground != "") fg.parse(this.foreground);
+		var names = this.palette.length == 16 ? this.palette : Theme.is_dark(bg) ? ON_DARK : ON_LIGHT;
+		var pal = new Gdk.RGBA[16];
+		for (int i = 0; i < 16; i++) if (!pal[i].parse(names[i])) pal[i].parse("#808080");
+		return pal;
+	}
 	public string cursor_shape = "block";
 	// off, as in gtrm: programs that reorder right-to-left text themselves
 	// would have it reordered a second time
@@ -45,6 +68,14 @@ class Config : Object {
 			var p = c.get("palette").split(" ");
 			if (p.length == 16) { this.palette = p; any = true; }
 		}
+		if (c.has("background") && (c.get("background") == "" || css_color(c.get("background")))) {
+			this.background = c.get("background");
+			any = true;
+		}
+		if (c.has("foreground") && (c.get("foreground") == "" || css_color(c.get("foreground")))) {
+			this.foreground = c.get("foreground");
+			any = true;
+		}
 		// `cursor' here; `--cursor' on the command line is the view's
 		if (c.has("cursor") || c.has("cursor-shape")) { this.cursor_shape = c.get("cursor", c.get("cursor-shape")); any = true; }
 		if (c.has("scrollback")) { this.scrollback = int.parse(c.get("scrollback")).clamp(0, 1000000); any = true; }
@@ -55,6 +86,7 @@ class Config : Object {
 
 	// $XDG_CONFIG_HOME/ntrm/init, protocol lines; nothing else is read
 	public void load() {
+		Theme.now().changed.connect(() => this.changed());
 		string path = Path.build_filename(Environment.get_user_config_dir(), "ntrm", "init");
 		string text;
 		try {
@@ -87,6 +119,7 @@ class Config : Object {
 		var base_css = new Gtk.CssProvider();
 		base_css.load_from_string(CSS);
 		css_add_provider(display, base_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+		Theme.now();   // its own rules for us come next
 		string family;
 		double size;
 		if (env_font(out family, out size)) {

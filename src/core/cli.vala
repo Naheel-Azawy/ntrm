@@ -21,7 +21,7 @@ public const string[] WINDOW_KEYS = {
 	"anchor"   // added by the client for an inline element in tmux
 };
 public const string[] TERM_KEYS = {
-	"font", "palette", "cursor-shape", "scrollback", "trust", "bidi"
+	"font", "palette", "background", "foreground", "cursor-shape", "scrollback", "trust", "bidi"
 };
 
 public enum Kind { TERM, MENU, SCRIPT, EXEC, SHOW, ASK }
@@ -270,8 +270,8 @@ Without a subcommand: a FIFO, socket or regular file on stdin means script
 mode; a terminal, /dev/null or a closed stdin means terminal.
 
 Inside an ntrm terminal (and tmux in it) menus appear inline; elsewhere, or
-with --window, in a window. Floating windows are transparent, terminals,
-docked bars and inline elements solid: --solid or --transparent changes it.
+with --window, in a window. Colors are those of the GTK 4 theme.
+--transparent lets what is behind a window through, --solid does not.
 Floating windows open centred; --north --south --east --west, or
 --place=north,east, move them.
 

@@ -382,7 +382,7 @@ EOF
 
 ```css
 .bar .warn    { color: #ff5555; }
-.bar .focused { background: #333333; }
+.bar .focused { background: alpha(currentColor, 0.2); }
 ```
 
 ## A file manager
@@ -615,6 +615,7 @@ ntrm key --pid="$pid" ctrl-q esc || tmux send-keys -t "$session" C-q
 
 ```
 :: term font="JetBrains Mono 11" scrollback=10000 cursor-shape=block
+:: term background=#000000 foreground=#ffffff
 :: term palette="#000000 #b90101 #01b901 #b9b901 #0101d7 #b901b9 #01b9b9 #cfcfcf #747474 #e60101 #01e601 #e6e601 #5454e6 #e601e6 #01e6e6 #e6e6e6"
 :: window opacity=0.95
 :: bind ctrl-j down

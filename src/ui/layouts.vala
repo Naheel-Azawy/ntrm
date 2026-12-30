@@ -45,6 +45,30 @@ class RowBox : Gtk.Box {
 	public Gtk.Label? sub = null;
 	public Item? item = null;
 	public bool handle = false;   // its icon and name drag
+	private string text = "";
+	private bool ansi = false;
+	private bool plain = false;   // its colors are left out
+
+	// (owned: it may be this.text itself, which the assignment would free)
+	public void say(owned string text, bool ansi, bool selected) {
+		this.text = text;
+		this.ansi = ansi;
+		this.plain = selected && Theme.now().plain_selected;
+		this.lbl.set_markup(item_markup(this.item, text, ansi, "", 0, this.plain));
+	}
+
+	// under another theme
+	public void repaint() {
+		var cell = this.get_parent();
+		if (this.item != null && this.text != "")
+			this.say(this.text, this.ansi, cell != null && (cell.get_state_flags() & Gtk.StateFlags.SELECTED) != 0);
+	}
+
+	// colors that read well on the list may not on what marks the cursor
+	public void picked(bool selected) {
+		bool p = selected && Theme.now().plain_selected;
+		if (p != this.plain && this.item != null && this.text != "") this.say(this.text, this.ansi, selected);
+	}
 
 	// is (x, y) of `from' on the icon or on the letters of the name
 	public bool grips(Gtk.Widget from, double x, double y) {
@@ -96,6 +120,7 @@ class Rows : Object {
 			}
 		});
 		row.add_controller(click);
+		li.notify["selected"].connect(() => row.picked(li.selected));
 		add_long_press(row, (x, y) => this.other_button(row, li, 3, x, y));
 		double down_x = 0, down_y = 0;
 		click.pressed.connect((n, x, y) => { down_x = x; down_y = y; });
@@ -204,14 +229,14 @@ class Rows : Object {
 		row.add_controller(ds);
 	}
 
-	public void bind(RowBox row, Item it, bool grid) {
+	public void bind(RowBox row, Item it, bool selected) {
 		row.item = it;
 		if (row.tipped != it) Tips.fresh(row);
 		row.tipped = it;
 		// a hand where one click opens; the arrow where it only selects
 		row.set_cursor_from_name(this.one_click() ? "pointer" : null);
 		bool ansi = this.view.ansi();
-		row.lbl.set_markup(item_markup(it, it.shown(this.view.field("label")), ansi));
+		row.say(it.shown(this.view.field("label")), ansi, selected);
 		if (it.klass != "" && Lex.valid_id(it.klass)) row.add_css_class(it.klass);
 		if (it.marked) row.add_css_class("marked");
 		if (row.sub != null) {
@@ -298,7 +323,7 @@ class ListLayout : Layout {
 		f.setup.connect((o) => this.setup((Gtk.ListItem) o));
 		f.bind.connect((o) => {
 			var li = (Gtk.ListItem) o;
-			this.rows.bind((RowBox) li.child, (Item) li.item, grid);
+			this.rows.bind((RowBox) li.child, (Item) li.item, li.selected);
 		});
 		f.unbind.connect((o) => this.rows.unbind((RowBox) ((Gtk.ListItem) o).child));
 		bool single = !v.is_files() && !v.get_on("multi");
@@ -595,10 +620,12 @@ class TableLayout : Layout {
 			var li = (Gtk.ListItem) o;
 			var row = (RowBox) li.child;
 			var it = (Item) li.item;
-			this.rows.bind(row, it, false);
+			this.rows.bind(row, it, li.selected);
 			int k = int.parse(field);
-			if (field.has_prefix("@")) row.lbl.set_text(it.attr(this.view.full_path(it), field));
-			else if (k > 0) row.lbl.set_markup(item_markup(it, it.shown(k), this.view.ansi()));
+			if (field.has_prefix("@")) {
+				row.say("", false, false);
+				row.lbl.set_text(it.attr(this.view.full_path(it), field));
+			} else if (k > 0) row.say(it.shown(k), this.view.ansi(), li.selected);
 		});
 		f.unbind.connect((o) => this.rows.unbind((RowBox) ((Gtk.ListItem) o).child));
 		var c = new Gtk.ColumnViewColumn(title, f);

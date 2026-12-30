@@ -71,6 +71,13 @@ docks, launchers, a file manager, web views, tmux and configuration.
 Image files open as pictures, and Org, Markdown and similar buffers show the
 local images they link to, also in `emacs -nw` inside `ntrm`.
 
+### Appearance
+
+ntrm uses the GTK 4 theme of the system, in its terminal too, and follows it when
+it changes. [nthm](https://github.com/Naheel-Azawy/nthm) is a theme made for it:
+black, for GTK 2, 3, 4 and Qt. `:: term background=#000000` in
+`~/.config/ntrm/init` gives a black terminal under any theme.
+
 ## Documentation
 
 - `man ntrm` ([docs/ntrm.1](docs/ntrm.1)): commands, options, protocol, keys,

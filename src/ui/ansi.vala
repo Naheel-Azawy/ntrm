@@ -28,6 +28,21 @@ const string[] ANSI_BASE16 = {
 	"#8cb4ff", "#d38bd0", "#34e2e2", "#ffffff"
 };
 
+// text in the same colors, readable on a light background
+const string[] ANSI_LIGHT16 = {
+	"#2e3436", "#b3141c", "#2f7a0a", "#8a6100",
+	"#1f5fc0", "#8b2f9b", "#0b7285", "#6b6b6b",
+	"#686b68", "#d02030", "#23913f", "#a87600",
+	"#3271e0", "#ab46bd", "#1389a0", "#2e3436"
+};
+
+// what the text is written on
+bool ansi_on_light = false;
+
+private string ansi_text(int n) {
+	return ansi_on_light && n >= 0 && n < 16 ? ANSI_LIGHT16[n] : ansi_color256(n);
+}
+
 string ansi_color256(int n) {
 	if (n < 0)   return "";
 	if (n < 16)  return ANSI_BASE16[n];
@@ -61,16 +76,16 @@ private void ansi_apply_sgr(string params, AnsiRun st) {
 		} else if (c == 22) { st.bold = false;
 		} else if (c == 23) { st.italic = false;
 		} else if (c == 24) { st.underline = false;
-		} else if (c >= 30 && c <= 37)   { st.fg = ansi_color256(c - 30);
+		} else if (c >= 30 && c <= 37)   { st.fg = ansi_text(c - 30);
 		} else if (c == 39)              { st.fg = "";
 		} else if (c >= 40 && c <= 47)   { st.bg = ansi_color256(c - 40);
 		} else if (c == 49)              { st.bg = "";
-		} else if (c >= 90 && c <= 97)   { st.fg = ansi_color256(c - 90 + 8);
+		} else if (c >= 90 && c <= 97)   { st.fg = ansi_text(c - 90 + 8);
 		} else if (c >= 100 && c <= 107) { st.bg = ansi_color256(c - 100 + 8);
 		} else if (c == 38 || c == 48) {
 			string col = "";
 			if (k + 2 < v.length && v[k + 1] == 5) {
-				col = ansi_color256(v[k + 2]);
+				col = c == 38 ? ansi_text(v[k + 2]) : ansi_color256(v[k + 2]);
 				k += 2;
 			} else if (k + 4 < v.length && v[k + 1] == 2) {
 				col = "#%02x%02x%02x".printf(v[k + 2] & 255, v[k + 3] & 255, v[k + 4] & 255);

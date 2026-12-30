@@ -17,6 +17,7 @@ class Frame : Gtk.Window, Host {
 
 	public Frame(Invocation inv, Config config, MainLoop loop) {
 		Tips.watch(this);
+		Theme.now().changed.connect(() => { if (this.colors != null) this.tint(); });
 		this.inv = inv;
 		this.config = config;
 		this.loop = loop;
@@ -204,15 +205,18 @@ class Frame : Gtk.Window, Host {
 		h = h > 0 ? h.clamp(8, mon.height) : h;
 	}
 
-	// Floating windows are transparent unless told solid; terminals, docked
-	// and tiled windows and bars are solid unless told otherwise.
+	// Windows are solid unless told otherwise; a theme may let floating ones
+	// (not terminals, docked and tiled windows and bars) show what is behind
 	private void set_surface() {
 		string want = this.get_key("solid");
 		var v = this.screen == null ? null : this.screen.shown_view();
 		bool floating = this.term == null && !this.docked() && this.get_key("float", "on") != "off" &&
 			(v == null || v.layout_name() != "bar");
-		if (want == "off" || (want != "on" && floating)) this.add_css_class("clear");
+		if (want == "off") this.add_css_class("clear");
 		else this.remove_css_class("clear");
+		// what a floating window looks like is for the theme to say
+		if (want == "" && floating) this.add_css_class("float");
+		else this.remove_css_class("float");
 	}
 
 	private void open() {
@@ -541,6 +545,8 @@ class Frame : Gtk.Window, Host {
 		if (css_color(bg)) css.append_printf("window.ntrm.tint.background { background-color: %s; }\n", bg);
 		// labels and symbolic icons take their color from the window
 		if (css_color(fg)) css.append_printf("window.ntrm.tint, window.ntrm.tint label, window.ntrm.tint image { color: %s; }\n", fg);
+		Gdk.RGBA on = {};
+		if (css_color(bg) && on.parse(bg)) ansi_on_light = !Theme.is_dark(on);
 		if (this.colors == null) {
 			this.colors = new Gtk.CssProvider();
 			css_add_provider(Gdk.Display.get_default(), this.colors, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2);

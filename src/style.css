@@ -1,33 +1,41 @@
 /* ---- windows -------------------------------------------------------- */
 
-/* Solid black, unless the window has the `clear' class (floating windows by
-   default, or --transparent): then what is behind shows through, as in gmenu.
-   The colours are white, black and grey only. */
+/* Colors are the theme's: this sheet says where things go, and uses the names
+   every GTK theme gives its colors, or shades of the text color. A theme may
+   bring an ntrm.css next to its gtk.css, which is read after this one. */
 window.ntrm.background {
-    background-color: #000;
-    color: #fff;
+    background-color: @theme_bg_color;
 }
 
+/* solid=off: what is behind shows through */
 window.ntrm.clear.background {
-    border: 1px solid alpha(white, 0.12);
-    background-color: rgba(0, 0, 0, 0.6);
+    background-color: alpha(@theme_bg_color, 0.6);
+}
+
+window.ntrm.term.background {
+    background-color: @theme_base_color;
 }
 
 window.ntrm.term.clear.background {
-    background-color: rgba(0, 0, 0, 0.5);
+    background-color: alpha(@theme_base_color, 0.5);
 }
 
-.screen {
-    color: #e6e6e6;
+/* a floating window has no other edge where the manager draws no border */
+window.ntrm.float.background {
+    border: 1px solid alpha(currentColor, 0.2);
+}
+
+window.ntrm.clear .itemview, window.ntrm.clear .itemview > listview {
+    background: transparent;
 }
 
 .ntview {
     padding: 4px 6px;
 }
 
-.split-after  { border-left: 1px solid alpha(white, 0.18); }
-.split-before { border-right: 1px solid alpha(white, 0.18); }
-.split-below  { border-top: 1px solid alpha(white, 0.18); }
+.split-after  { border-left: 1px solid alpha(currentColor, 0.18); }
+.split-before { border-right: 1px solid alpha(currentColor, 0.18); }
+.split-below  { border-top: 1px solid alpha(currentColor, 0.18); }
 
 /* ---- header, search, path ------------------------------------------- */
 
@@ -41,9 +49,6 @@ window.ntrm.term.clear.background {
 
 entry.search {
     min-height: 28px;
-    background: alpha(white, 0.06);
-    border: 1px solid alpha(white, 0.14);
-    box-shadow: none;
 }
 
 .pathbar button {
@@ -56,7 +61,7 @@ entry.search {
 }
 
 .side {
-    border-right: 1px solid alpha(white, 0.18);
+    border-right: 1px solid alpha(currentColor, 0.18);
 }
 
 .side list {
@@ -74,37 +79,27 @@ entry.search {
 
 /* ---- items ---------------------------------------------------------- */
 
-listview.itemview, gridview.itemview, columnview.itemview,
-columnview.itemview > listview {
-    background: transparent;
-}
-
+/* a cell holds an .itemrow, which has the padding; the rest of a row's look, and
+   how the one under the cursor shows, are the theme's */
 listview.itemview > row, gridview.itemview > child,
 columnview.itemview > listview > row {
-    margin: 1px;
     padding: 0;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: transparent;
+    min-height: 0;
+    min-width: 0;
+}
+
+.itemview > row, .itemview > child, .itemview > listview > row {
     outline: none;
 }
 
-listview.itemview > row:hover, gridview.itemview > child:hover,
-columnview.itemview > listview > row:hover {
-    background-color: alpha(white, 0.07);
+listview.itemview > row:hover:not(:selected), gridview.itemview > child:hover:not(:selected),
+columnview.itemview > listview > row:hover:not(:selected) {
+    background-color: alpha(currentColor, 0.07);
 }
 
-listview.itemview > row:selected, gridview.itemview > child:selected,
-columnview.itemview > listview > row:selected {
-    border-color: alpha(white, 0.28);
-    background-color: alpha(white, 0.14);
-    color: #fff;
-}
-
-columnview.itemview > header > button {
-    background: transparent;
-    border: none;
-    font-weight: bold;
+.itemview > row:selected, .itemview > child:selected, .itemview > listview > row:selected {
+    background-color: @theme_selected_bg_color;
+    color: @theme_selected_fg_color;
 }
 
 columnview.itemview > listview > row > cell {
@@ -120,21 +115,11 @@ columnview.itemview > listview > row > cell {
     font-size: smaller;
 }
 
-.marked {
-    background-color: alpha(white, 0.08);
-    box-shadow: inset 3px 0 0 alpha(white, 0.8);
-    border-radius: 6px;
-}
-
 .empty {
     opacity: 0.55;
 }
 
 /* ---- bar ------------------------------------------------------------ */
-
-window.ntrm.bar.background {
-    background-color: #000;
-}
 
 window.bar .ntview {
     padding: 0 4px;
@@ -150,7 +135,7 @@ window.bar .ntview.bare {
 }
 
 .bar-item:hover {
-    background: alpha(white, 0.12);
+    background: alpha(currentColor, 0.12);
 }
 
 /* `:: set gap=N': the writer does the spacing */
@@ -164,8 +149,8 @@ window.bar .flush .bar-item {
 }
 
 window.bar .flush .bar-item:hover {
-    background: alpha(white, 0.18);
-    box-shadow: 0 0 0 3px alpha(white, 0.18);
+    background: alpha(currentColor, 0.18);
+    box-shadow: 0 0 0 3px alpha(currentColor, 0.18);
 }
 
 .bar-item.still:hover, window.bar .flush .bar-item.still:hover {
@@ -179,6 +164,10 @@ window.bar .flush .bar-item:hover {
     font-family: monospace;
     padding: 4px 0 8px 0;
 }
+/* (some themes give every widget their font) */
+.monospace, .textview.monospace, .textview.monospace text {
+    font-family: monospace;
+}
 .textview, .textview text {
     background: transparent;
     color: inherit;
@@ -190,84 +179,37 @@ window.bar .flush .bar-item:hover {
 
 .dialog {
     padding: 16px 18px;
-    background-color: #151515;
-    border: 1px solid alpha(white, 0.25);
-    border-radius: 10px;
-    box-shadow: 0 4px 24px alpha(black, 0.7);
+    background-color: @theme_bg_color;
+    color: @theme_fg_color;
+    border: 1px solid alpha(currentColor, 0.25);
+    border-radius: 6px;
+    box-shadow: 0 4px 24px alpha(black, 0.45);
 }
 
 .note {
     margin-bottom: 10px;
     padding: 6px 14px;
-    background-color: #1c1c1c;
-    border: 1px solid alpha(white, 0.25);
-    border-radius: 14px;
+    background-color: @theme_bg_color;
+    color: @theme_fg_color;
+    border: 1px solid alpha(currentColor, 0.25);
+    border-radius: 6px;
 }
 
-.note.error {
-    background-color: #5a1414;
+.note.error, .note.error button {
+    background-color: #b3261e;
+    color: #fff;
 }
 
 /* ---- inline elements ------------------------------------------------ */
 
-/* a menu in the terminal is part of it: the same black, no frame */
+/* a menu in the terminal is part of it: no frame */
 .element {
-    background-color: #000;
+    background-color: @theme_bg_color;
+    color: @theme_fg_color;
 }
 
 vte-terminal {
     padding: 0;
-}
-
-/* ---- what the GTK theme would colour ------------------------------- */
-
-window.ntrm entry selection, window.ntrm textview selection,
-window.ntrm label selection {
-    background-color: alpha(white, 0.3);
-    color: #fff;
-}
-
-window.ntrm entry:focus-within {
-    outline: 1px solid alpha(white, 0.4);
-    outline-offset: -1px;
-    border-color: transparent;
-}
-
-window.ntrm button:focus-visible, window.ntrm checkbutton:focus-visible,
-window.ntrm row:focus-visible, window.ntrm columnview:focus-visible {
-    outline-color: alpha(white, 0.5);
-}
-
-window.ntrm button.suggested-action {
-    background: alpha(white, 0.85);
-    color: #000;
-}
-
-window.ntrm button.suggested-action:hover {
-    background: #fff;
-}
-
-window.ntrm .side row:selected, window.ntrm popover row:selected {
-    background-color: alpha(white, 0.14);
-    color: #fff;
-}
-
-window.ntrm popover > contents {
-    background-color: #111;
-    border: 1px solid alpha(white, 0.25);
-}
-
-window.ntrm progressbar progress, window.ntrm scale highlight {
-    background-color: alpha(white, 0.75);
-}
-
-window.ntrm check:checked {
-    background: alpha(white, 0.85);
-    color: #000;
-}
-
-window.ntrm link {
-    color: #ddd;
 }
 
 /* the GTK theme gives a grey "view" background to the terminal widget */
@@ -281,16 +223,16 @@ window.ntrm .terminal, window.ntrm vte-terminal {
     min-height: 28px;
     min-width: 28px;
     padding: 0 6px;
-    border-radius: 8px;
 }
 
 .actionbar button.tool.active {
-    background-color: alpha(white, 0.12);
+    background-color: alpha(currentColor, 0.12);
 }
 
 .pathbar {
-    background-color: alpha(white, 0.07);
-    border-radius: 8px;
+    background-color: @theme_base_color;
+    color: @theme_text_color;
+    border-radius: 5px;
     min-height: 28px;
 }
 
@@ -308,18 +250,18 @@ window.ntrm .terminal, window.ntrm vte-terminal {
 }
 
 .side {
-    border-right: 1px solid alpha(white, 0.12);
+    border-right: 1px solid alpha(currentColor, 0.12);
     margin-right: 0;
     padding-right: 4px;
 }
 
 .side row {
-    border-radius: 8px;
-    margin: 1px 0;
+    padding: 0;
+    min-height: 0;
 }
 
-.side row:hover {
-    background-color: alpha(white, 0.07);
+.side row:hover:not(:selected) {
+    background-color: alpha(currentColor, 0.07);
 }
 
 .side-entry {
@@ -336,12 +278,12 @@ window.ntrm .terminal, window.ntrm vte-terminal {
 .side separator, popover.menu separator {
     margin: 4px 6px;
     min-height: 1px;
-    background-color: alpha(white, 0.12);
+    background-color: alpha(currentColor, 0.12);
 }
 
 popover.menu button {
     padding: 3px 8px;
-    border-radius: 6px;
+    min-height: 22px;
     font-weight: normal;
 }
 
@@ -351,12 +293,12 @@ popover.menu .accel {
 }
 
 .statusbar {
-    border-top: 1px solid alpha(white, 0.09);
+    border-top: 1px solid alpha(currentColor, 0.09);
     margin-top: 2px;
 }
 
 .tasks {
-    border-top: 1px solid alpha(white, 0.12);
+    border-top: 1px solid alpha(currentColor, 0.12);
 }
 
 .task {
@@ -369,14 +311,17 @@ popover.menu .accel {
 }
 
 .rubber {
-    background-color: alpha(white, 0.10);
-    border: 1px solid alpha(white, 0.45);
-    border-radius: 3px;
+    background-color: alpha(@theme_selected_bg_color, 0.25);
+    border: 1px solid @theme_selected_bg_color;
 }
 
+/* selected with others: a shade of the color of what is selected */
 .marked {
-    background-color: alpha(white, 0.18);
-    box-shadow: none;
+    background-color: alpha(@theme_selected_bg_color, 0.35);
+}
+
+:selected > .marked, :selected > cell .marked {
+    background-color: alpha(currentColor, 0.2);
 }
 
 columnview.itemview > listview > row > cell .marked {
@@ -389,7 +334,6 @@ gridview.itemview .itemrow {
 
 columnview.itemview > header > button {
     padding: 2px 10px;
-    opacity: 0.6;
     font-weight: normal;
 }
 
@@ -408,16 +352,14 @@ columnview.itemview > header > button {
 
 .dialog list row {
     padding: 4px 8px;
-    border-radius: 6px;
 }
 
 window.ntrm .dialog row:selected {
-    background-color: alpha(white, 0.16);
-    color: #fff;
+    background-color: @theme_selected_bg_color;
+    color: @theme_selected_fg_color;
 }
 
 .dialog button {
-    border-radius: 8px;
     min-width: 64px;
 }
 
@@ -427,6 +369,8 @@ window.ntrm .dialog row:selected {
 
 window.ntrm .dialog button.destructive {
     background: #c01c28;
+    border-color: #a01620;
+    text-shadow: none;
     color: #fff;
 }
 
@@ -443,7 +387,7 @@ window.ntrm .dialog button.destructive {
 }
 
 .grip:hover {
-    background: alpha(white, 0.12);
+    background: alpha(currentColor, 0.12);
 }
 
 popover.menu searchentry {
@@ -452,7 +396,8 @@ popover.menu searchentry {
 }
 
 popover.menu button.current {
-    background: alpha(white, 0.14);
+    background: @theme_selected_bg_color;
+    color: @theme_selected_fg_color;
 }
 
 .ntview.flush-end {
@@ -480,12 +425,14 @@ gridview.itemview > child box.itemrow.beside {
 /* buttons pinned below the items, and the one the cursor is on */
 window.ntrm .footer { border-top: 1px solid alpha(currentColor, 0.16); padding: 4px; }
 window.ntrm .footer .foot button { padding: 6px 10px; }
-window.ntrm .footer .foot.current { background: alpha(currentColor, 0.16); border-radius: 6px; }
-window.ntrm .in-footer .itemview > :selected { background: none; }
+window.ntrm .footer .foot.current { background: @theme_selected_bg_color; border-radius: 4px; }
+window.ntrm .footer .foot.current button { color: @theme_selected_fg_color; }
+window.ntrm .in-footer .itemview > :selected { background: none; color: inherit; }
 /* of two panes only the one with the keyboard shows its cursor */
 window.ntrm .ntview.pane:not(:focus-within) .itemview > :selected,
 window.ntrm .ntview.pane.in-footer .itemview > :selected {
 	background: none;
+	color: inherit;
 	border-color: transparent;
 	box-shadow: none;
 }
@@ -493,10 +440,10 @@ window.ntrm entry.search.navigating { caret-color: transparent; }
 
 /* a sidebar over the items of a small view */
 window.ntrm .drawer .scrim { background: alpha(black, 0.55); }
-window.ntrm .side.floating { background: #101010; }
+window.ntrm .side.floating { background: @theme_bg_color; }
 
 /* menu entries that ask before they act */
-window.ntrm popover.menu button.danger { color: #ff6b5e; }
+window.ntrm popover.menu button.danger { color: mix(currentColor, #e01b24, 0.75); }
 window.ntrm popover.menu button.danger:hover, window.ntrm popover.menu button.danger.current {
 	background: #b8372c;
 	color: #fff;
@@ -510,5 +457,5 @@ window.backdrop.background { background: rgba(0, 0, 0, 0.004); box-shadow: none;
 
 
 /* a pane brought out over its neighbour in a narrow window */
-window.ntrm .ntview.folded { background: #101010; }
+window.ntrm .ntview.folded { background: @theme_bg_color; }
 window.ntrm box.scrim { background: alpha(black, 0.55); }

@@ -90,10 +90,16 @@ private string symbol_spans(string markup, string font, int pad) {
 }
 
 // markup for an item: its text, with fg/bg
-string item_markup(Item it, string text, bool ansi, string symbols = "", int pad = 0) {
+// `plain' leaves colors out
+string item_markup(Item it, string text, bool ansi, string symbols = "", int pad = 0, bool plain = false) {
+	if (plain) return Markup.escape_text(printable(ansi ? ansi_strip(text) : text));
 	string body = ansi ? ansi_to_pango(text) : Markup.escape_text(printable(text));
 	if (symbols != "") body = symbol_spans(body, symbols, pad);
-	if (css_color(it.fg)) body = "<span foreground=\"" + it.fg + "\">" + body + "</span>";
+	string fg = css_color(it.fg) ? it.fg : "";
+	// on a color of its own the theme's text may not be readable
+	Gdk.RGBA on = {};
+	if (fg == "" && css_color(it.bg) && on.parse(it.bg)) fg = Theme.is_dark(on) ? "#ffffff" : "#000000";
+	if (fg != "") body = "<span foreground=\"" + fg + "\">" + body + "</span>";
 	if (css_color(it.bg)) body = "<span background=\"" + it.bg + "\">" + body + "</span>";
 	return body;
 }

@@ -175,8 +175,8 @@ Force a window, or require an inline element.
 Place a floating window; two sides give a corner.
 .TP
 .B \-\-transparent\fR, \fB\-\-solid
-Window background. Floating windows are transparent by default (with a
-compositor); terminals, docked bars and inline elements are solid.
+Let what is behind the window through (with a compositor), or not. The default is
+solid, unless the theme has floating windows otherwise.
 .TP
 .B \-\-css=\fISTR
 CSS file or string, laid over the style sheets.
@@ -574,8 +574,11 @@ scrollback.
 .B font
 For example "Monospace 12".
 .TP
+.BR background ", " foreground
+#rrggbb. Default: those of the theme.
+.TP
 .B palette
-16 colors.
+16 colors. Default: a set that can be read on the background, dark or light.
 .TP
 .BR cursor\-shape " (also " cursor )
 Cursor shape, for example block.
@@ -837,7 +840,12 @@ and
 applied at start.
 .TP
 .I $XDG_CONFIG_HOME/ntrm/style.css
-GTK style sheet.
+GTK style sheet, over all others.
+.TP
+.I themes/NAME/gtk\-4.0/ntrm.css
+Next to the
+.I gtk.css
+of the GTK 4 theme in use: rules of the theme for ntrm, over its own style sheet.
 .TP
 .I $XDG_STATE_HOME/ntrm/
 Remembered view settings.
@@ -847,6 +855,16 @@ Start history.
 .TP
 .I $XDG_RUNTIME_DIR/ntrm/
 Sockets and keys.
+.SH APPEARANCE
+Colors, borders and the shape of widgets are those of the GTK 4 theme of the
+system (the setting gtk\-theme\-name, or
+.BR GTK_THEME ),
+and change with it while ntrm runs. So do the terminal's background, text and 16
+colors, unless
+.B :: term
+sets them. A light or dark preference of the desktop is followed. The theme
+.B nthm
+gives ntrm, and other programs, the black look that ntrm had of its own.
 .SH EXIT STATUS
 .TP
 .B 0

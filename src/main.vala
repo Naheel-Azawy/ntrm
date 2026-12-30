@@ -29,7 +29,6 @@ int main(string[] args) {
 		return 2;
 	}
 	x_program_class(Gdk.Display.get_default(), "ntrm");
-	prefer_dark();
 	Config.load_css();
 	var config = new Config();
 	config.load();
@@ -50,5 +49,3 @@ int main(string[] args) {
 	return win.status;
 }
 
-[CCode (cname = "nt_prefer_dark")]
-extern void prefer_dark();

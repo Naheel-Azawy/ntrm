@@ -364,6 +364,24 @@ waitfile many.out; sleep 0.2
 check inline-many 2 "$(grep -c '^3000$' many.out)"
 wait $TP
 
+# the terminal has the colors of the theme, or its own; a theme's ntrm.css is read
+mkdir -p "$HOME/.themes/tt/gtk-4.0"
+printf '@define-color theme_base_color #123456;\n@define-color theme_text_color #fedcba;\n' >"$HOME/.themes/tt/gtk-4.0/gtk.css"
+printf 'window { no-such-property: 1; }\n' >"$HOME/.themes/tt/gtk-4.0/ntrm.css"
+cat >osc.sh <<'S'
+stty raw -echo min 0 time 10
+printf '\033]11;?\007'; r=$(dd bs=64 count=1 2>/dev/null)
+printf '\033]10;?\007'; r="$r $(dd bs=64 count=1 2>/dev/null)"
+stty sane; printf '%s\n' "$r" | grep -ao 'rgb:[0-9a-f/]*' | tr '\n' ' ' >"$1"
+S
+GTK_THEME=tt timeout 20 ntrm term -e sh osc.sh osc1.out >/dev/null 2>theme.err
+check theme-colors "rgb:1212/3434/5656 rgb:fefe/dcdc/baba " "$(cat osc1.out)"
+check theme-ntrm-css 1 "$(grep -c 'ntrm: theme: .*no-such-property' theme.err)"
+GTK_THEME=tt timeout 20 ntrm term --background=#ffffff -e sh osc.sh osc2.out >/dev/null 2>&1
+check own-background "rgb:ffff/ffff/ffff rgb:0000/0000/0000 " "$(cat osc2.out)"
+GTK_THEME=no-such-theme timeout 20 ntrm term -e true >/dev/null 2>&1
+check theme-missing 0 $?
+
 # a small file that unpacks to 1.2 GB is shown, in little memory
 if [ -z "$WL" ] && command -v python3 >/dev/null; then
 	python3 - >bomb.png <<'S'

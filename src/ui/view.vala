@@ -61,6 +61,7 @@ class View : Gtk.Box {
 	private uint refresh_id = 0;
 	private bool rebuild = true;          // the layout itself must be made again
 	private bool full = true;             // refilter everything
+	private ulong theme_sig = 0;
 	private int appended = 0;             // items not yet in the store
 	private bool rebind = false;          // the same items must be drawn anew
 	private GenericArray<Item>? incoming = null; // an `items list=' block
@@ -120,6 +121,12 @@ class View : Gtk.Box {
 		back.pressed.connect((n, x, y) => this.set_nav(false));
 		this.entry.add_controller(back);
 		this.search_run = new Search(this);
+		// colors of ANSI sequences are in the text of the rows
+		this.theme_sig = Theme.now().changed.connect(() => {
+			if (this.layout != null) each_row(this.layout.widget, (row) => row.repaint());
+			this.refresh_soon();
+			this.cursor_moved();
+		});
 		this.entry.changed.connect(() => {
 			this.set_nav(false);
 			this.leave_footer();
@@ -266,6 +273,8 @@ class View : Gtk.Box {
 
 	public void destroy_view() {
 		this.closed = true;
+		if (this.theme_sig != 0) SignalHandler.disconnect(Theme.now(), this.theme_sig);
+		this.theme_sig = 0;
 		if (this.refresh_id != 0) Source.remove(this.refresh_id);
 		if (this.preview_id != 0) Source.remove(this.preview_id);
 		if (this.adapt_id != 0) Source.remove(this.adapt_id);
@@ -588,6 +597,9 @@ class View : Gtk.Box {
 			(this.dialog != null || this.note_id != 0);
 		this.bar.visible = lay != "bar" && !bare && (search_shown || paths || !this.tools.empty() ||
 			this.prompt_lbl.visible || this.itembar.get_first_child() != null);
+
+		// (hidden it would not count for the size of the window)
+		this.holder.opacity = bare ? 0 : 1;
 
 		var before = this.current();
 		if (this.full || this.query_text() != "" || this.get_str("sort", "none") != "none") {

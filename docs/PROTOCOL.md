@@ -80,8 +80,10 @@ The writer chooses the sentinel; the shell library chooses a random one. Quoted,
 | `:: clip get` | request the clipboard; answered by a `clip` event |
 | `:: watch PATH`, `:: unwatch PATH` | `changed` events for a path |
 | `:: window key=value...` | frame settings (5.5) |
-| `:: term key=value...` | terminal settings: `font`, `palette` (16 colors), `cursor`, `scrollback`, `trust`, `bidi`; in a `layout=term` view also `run=` (argv, default `$SHELL`) |
+| `:: term key=value...` | terminal settings: `font`, `background` and `foreground` (`#rrggbb`; default: those of the theme), `palette` (16 colors; default: one that reads well on the background), `cursor`, `scrollback`, `trust`, `bidi`; in a `layout=term` view also `run=` (argv, default `$SHELL`) |
 | `:: close` | close the host (`exec`: hide it until new content) |
+
+Colors are those of the GTK 4 theme of the system, for the terminal too, and follow it while programs run. A black terminal under a light theme: `:: term background=#000000 foreground=#ffffff` in `~/.config/ntrm/init`. A program can ask for the colors in use as in any terminal (`OSC 10 ; ? BEL`, `OSC 11 ; ? BEL`).
 
 `bidi=on` lets the terminal reorder right-to-left text (Arabic, Hebrew). It is off by default, for programs that reorder their own output (`fribidi`, `python-bidi`, `bicon`): `ntrm --bidi -e cat notes-ar.txt`, or `:: term bidi=on` in `~/.config/ntrm/init` for all.
 
@@ -142,7 +144,7 @@ Lines apply in order; rendering is coalesced per frame. When no `:: view` was gi
 | `css` | a CSS file, or CSS text, laid over the style sheets (`--css`) | ignored |
 | `nb`, `nf`, `sb`, `sf` | normal and selected background and foreground colors, any CSS color, over `css` (`--sb=#ffc107`, or `-sb` as in dmenu) | ignored |
 | `on-eof` | `close`: close when the writer's input ends. By default the window stays | ignored |
-| `solid` | `on` or `off` (`--transparent`). Default: `off` for floating windows, `on` for terminals, docked and tiled windows and bars | ignored: always solid |
+| `solid` | `on` or `off` (`--transparent`). Without it windows are solid, unless the theme lets floating ones show what is behind (nthm does) | ignored: always solid |
 | `clip` | ignored | `ABOVE,ROWS`: the element is a part of a picture ROWS rows tall, starting ABOVE rows down; `size` is the part. For a picture at the edge of a program's own window |
 | `mode` | ignored | `float` (default, below the cursor) or `replace` (covers the terminal until closed) |
 | `modal` | ignored | `on`: keys go to the element, not the terminal (default `on` when a subscriber exists) |
