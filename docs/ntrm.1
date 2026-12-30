@@ -501,7 +501,9 @@ Render SGR colors; permit
 keep the view after acceptance.
 .TP
 .B report
-Comma list of optional events: focus, query.
+Comma list of optional events: focus, query, layout, sort.
+With the last two the choice of the user is left to the script to keep;
+ntrm then does not sort the items itself.
 .TP
 .B remember=KEY
 Keep layout, sort, zoom, preview and sidebar per key.
@@ -664,6 +666,12 @@ id of a progress task.
 .TP
 .BR focus ", " query
 Only if requested with
+.BR report= .
+.TP
+.BR layout ", " sort
+A choice of the user, in
+.BR name= ;
+only if requested with
 .BR report= .
 .TP
 .BR changed ", " error ", " closed

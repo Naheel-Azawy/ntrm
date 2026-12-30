@@ -392,6 +392,24 @@ key e; key l; key Return
 check typed-after-path 1 "$(grep -c delta path.out)"
 wait $TP
 
+# with report= the order and the layout are the script's: told, and not applied
+(printf ':: window title=t\n:: set report=layout,sort columns="Name:0"\n:: bind f5 sort Name\n:: bind f6 layout-list\n'
+ printf ':: items list=a layout=table sort=none <<E\nbb\naa\nE\n'; sleep 4) |
+	timeout 20 ntrm script --window >own.out 2>/dev/null &
+TP=$!
+win; key F5; key F6; key Return
+check own-order "sort bb layout accept bb" "$(sed 's/ .*//' own.out | grep -v closed | tr '\n' ' ' | sed 's/ $//')"
+check own-names "name=Name name=list" "$(grep -o 'name=[A-Za-z:]*' own.out | tr '\n' ' ' | sed 's/ $//')"
+wait $TP
+
+# a menu's `sort COL:desc' starts with the last one, and turns round
+(printf ':: window title=t\n:: bind f5 sort text:desc\na\nc\nb\n'; sleep 4) |
+	timeout 20 ntrm script --window >desc.out 2>/dev/null &
+TP=$!
+win; key F5; key Home; key Return
+wait $TP
+check sort-desc c "$(sed -n 2p desc.out)"
+
 # colors of its own reach all of a window; what matches is tinted, and only that
 if [ -z "$WL" ] && command -v xwd >/dev/null && command -v python3 >/dev/null; then
 	cat >px.py <<'S'

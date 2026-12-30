@@ -58,7 +58,7 @@ The writer chooses the sentinel; the shell library chooses a random one. Quoted,
 |---|---|
 | `:: item TEXT [key=value...]` | add an item, or replace the one with the same `id` |
 | `:: items <<SENT` | the following lines up to `SENT` are items, verbatim |
-| `:: items list=NAME <<SENT` | the block replaces all items of the view at once. If NAME equals that of the previous such block, it is the same list again: unchanged items stay, and the scroll position and cursor do not move. Otherwise it starts afresh, as after `:: clear` |
+| `:: items list=NAME <<SENT` | the block replaces all items of the view at once. If NAME equals that of the previous such block, it is the same list again: unchanged items stay, and the scroll position and cursor do not move. Otherwise it starts afresh, as after `:: clear`. Other keys are settings (`layout=table sort=Size:desc`), in force together with the new items |
 | `:: del ID...` | remove items |
 | `:: clear` | remove all items of the view |
 | `:: source apps` | items from `.desktop` files in XDG data directories: name, icon, comment, `run` from `Exec` (field codes expanded as argv words) |
@@ -118,7 +118,7 @@ Lines apply in order; rendering is coalesced per frame. When no `:: view` was gi
 | `ansi` | `on`: SGR colors in item text are rendered | `on` for `script`/`exec`, `off` for `menu` |
 | `run` | `off` disables `run=` in this view | `on` |
 | `stay` | `on`: accept does not close the view | `off`; `on` for `bar` |
-| `report` | comma list of optional events: `focus`, `query` | none |
+| `report` | comma list of optional events: `focus`, `query`, `layout`, `sort` | none |
 | `icon-size` | pixels | per layout |
 | `label-width` | grid and label-at=right: longest label line, in characters | 12 in a grid |
 | `gap` | bar: pixels between items; items and the bar's ends then have no padding, items no hover color, so the writer does the spacing | 4, with padding |
@@ -185,6 +185,8 @@ NAME is one word; N is always present, also when 0; everything else is a header 
 | `clip` | clipboard content | `kind=text\|files` |
 | `changed` | the path | none |
 | `focus`, `query` | the current value or query (only with `report=`) | `view` |
+| `layout` | none (only with `report=`) | `view name=list\|grid\|table` |
+| `sort` | marked or current item values (only with `report=`) | `view name=COLUMN[:desc]` |
 | `error` | the message | `line` |
 | `closed` | none | none |
 
@@ -268,12 +270,24 @@ These serve programs that keep one view open and drive it, such as fmz.
 | `:: mark <<S` | Mark the listed values. |
 | `:: emit NAME` | Send `emit name=NAME` back, after earlier commands. |
 | `:: unbind all` | Restore the default keys. |
-| `:: ask ID kind=confirm|input|choice|pick|log ...` | Dialogs: `buttons="A|B"` (answer `button=b1..`), `danger`, `mono`, `wide`, `select=stem`, `free` (pick: what is typed and matches nothing is an answer; `free=typed`: so is what matches a choice in part), `keys="ctrl-u ..."` (each answers with what is chosen and `button=ctrl-u`), `file`/`offset` (log). `:: ask ID close`. |
+| `:: ask ID kind=confirm|input|choice|pick|log ...` | Dialogs: `buttons="A|B"` (answer `button=b1..`), `danger`, `mono`, `wide`, `select=stem`, `free` (pick: what is typed and matches nothing is an answer; `free=typed`: so is what matches a choice in part), `keys="ctrl-u ..."` (each answers with what is chosen and `button=ctrl-u`), `file`/`offset` (log). Up, Down, PageUp, PageDown, Home and End scroll a text longer than the window. `:: ask ID close`. |
 | `:: note TEXT id=I action=LABEL timeout=MS` | A note; its button sends `emit name=I`. |
 
 Settings: `path`, `path-home` (breadcrumbs; a click sends `go from=path`), `side-active`, `status-right`,
 `empty-icon`, `empty-filtered`, `menu`, `menu-empty` (names of `menu` blocks), `group=dirs`, `remember=KEY`
 (layout, sort, zoom, preview and sidebar are kept per key in `$XDG_STATE_HOME/ntrm/`).
+
+With `report=layout,sort` the script keeps these two and `remember` does not. A layout chosen by the user is
+shown at once and reported. A sort order is only reported: the script sends the items in that order, with
+`sort=` naming it for the header's arrow and the menu's check mark; ntrm does not sort them. Example, a list
+of files that `ls` sorts:
+
+    :: set files=on base=/etc report=layout,sort columns="Name:0 Size:@size:num:80"
+    :: items list=/etc layout=table sort=Size:desc <<END
+    (the output of `ls -S /etc`)
+    END
+
+A click on the Size header then sends `sort 1 view=main name=Size` with the current item.
 
 `group=dirs` keeps folders, and links to folders, before files: under every sort order and while a
 filter is typed (within each group the usual order or score decides). Example: `:: set base=/etc files=on group=dirs`

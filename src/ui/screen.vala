@@ -299,7 +299,10 @@ class Stage : Gtk.Box {
 		case "items":
 			if (!c.has("list")) break;
 			if (block == null) this.cur().begin_list();
-			else this.cur().end_list(c.get("list"));
+			else {
+				this.cur().apply_with(c);
+				this.cur().end_list(c.get("list"));
+			}
 			break;
 		case "del":
 			this.cur().delete_ids(c);

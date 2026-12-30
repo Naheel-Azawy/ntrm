@@ -348,8 +348,11 @@ class View : Gtk.Box {
 	}
 
 	private void set_layout(string name) {
+		if (this.reports("layout")) {
+			// the script keeps it, shown at once all the same
+			if (this.layout_name() != name) this.emit(new Event("layout").key("view", this.view_name).key("name", name));
+		} else this.remember("layout", name);
 		this.cfg["layout"] = name;
-		this.remember("layout", name);
 		this.rebuild = true;
 		this.refresh_soon();
 	}
@@ -358,13 +361,36 @@ class View : Gtk.Box {
 	public void sort_by(string column, bool desc) {
 		string v = column + (desc ? ":desc" : "");
 		if (this.get_str("sort", "none") == v) return;
+		if (this.reports("sort")) {
+			// the script sorts, and says so with `sort='
+			var e = new Event("sort").key("view", this.view_name).key("name", v);
+			var picked = this.chosen();
+			foreach (unowned string x in picked.data) e.value(x);
+			this.emit(e);
+			return;
+		}
 		this.cfg["sort"] = v;
 		this.remember("sort", v);
 		this.full = true;
 		this.refresh_soon();
 	}
 
+	// the order to put the items in: with `report=sort' they come sorted, and
+	// `sort' only says how
+	private string own_sort() {
+		return this.reports("sort") ? "none" : this.get_str("sort", "none");
+	}
+
 	private const string[] KEYS = SET_KEYS;
+
+	// settings that come with a list, in force together with its items
+	public void apply_with(Cmd c) {
+		var own = new Cmd();
+		c.kv.foreach((k, v) => {
+			if (k != "list") own.kv[k] = v;
+		});
+		if (own.kv.size() > 0) this.apply_set(own);
+	}
 
 	public void apply_set(Cmd c) {
 		c.kv.foreach((k, v) => {
@@ -582,7 +608,7 @@ class View : Gtk.Box {
 		this.searching = this.get_str("search", lay == "list" || lay == "grid" || lay == "table" ? "fuzzy" : "off") != "off";
 		bool paths = this.get_str("path") != "";
 		bool search_shown = paths ? this.search_open || this.editing_path || this.entry.text != "" : this.searching;
-		bool take = search_shown && !this.entry.visible && this.dialog == null &&
+		bool take = search_shown && !this.entry.visible && this.dialog == null && this.get_root() != null &&
 			(this.has_focus || this.get_focus_child() != null);
 		this.entry.visible = search_shown;
 		// it came in the place of the path bar: what is typed goes to it
@@ -607,7 +633,7 @@ class View : Gtk.Box {
 		this.holder.opacity = bare ? 0 : 1;
 
 		var before = this.current();
-		if (this.full || this.query_text() != "" || this.get_str("sort", "none") != "none") {
+		if (this.full || this.query_text() != "" || this.own_sort() != "none") {
 			if (this.full || this.appended > 0) this.refilter();
 		} else if (this.appended > 0) {
 			Item[] add = {};
@@ -707,7 +733,7 @@ class View : Gtk.Box {
 			it.score = mode == "off" || it.section > 0 ? 0 : Match.score(ansi_strip(it.shown(lf)), q, mode, smart);
 			if (it.score >= 0) hit.add(it);
 		}
-		string sort = this.get_str("sort", "none");
+		string sort = this.own_sort();
 		bool desc = sort.has_suffix(":desc");
 		if (desc) sort = sort.substring(0, sort.length - 5);
 		bool dirs_first = this.get_str("group") == "dirs";
@@ -1328,7 +1354,7 @@ class View : Gtk.Box {
 			var b = flat_button();
 			b.focus_on_click = true;
 			var inner = hbox(8);
-			var check = label(m.checked ? "✓" : "", "check");
+			var check = label(m.checked || this.in_force(m.act) ? "✓" : "", "check");
 			check.width_chars = 1;
 			Gtk.Widget mark = check;
 			if (m.icon != "") {
@@ -1482,6 +1508,13 @@ class View : Gtk.Box {
 		});
 		find.add_controller(keys);
 		find.search_changed();
+	}
+
+	// the layout or the order a menu entry stands for is the one shown
+	private bool in_force(string act) {
+		if (act.has_prefix("layout-")) return act.substring(7) == this.layout_name();
+		if (!act.has_prefix("sort ")) return false;
+		return act.substring(5).strip().replace(":desc", "") == this.get_str("sort", "none").replace(":desc", "");
 	}
 
 	private static void tint_entry(Gtk.Button b, string q) {
@@ -1818,7 +1851,13 @@ class View : Gtk.Box {
 			this.refresh_soon();
 			break;
 		}
-		case "sort": this.sort_by(arg, this.get_str("sort", "none") == arg); break;
+		case "sort": {
+			// `COL:desc' starts with the last; again turns it round
+			bool desc = arg.has_suffix(":desc");
+			string by = desc ? arg.substring(0, arg.length - 5) : arg;
+			this.sort_by(by, (this.get_str("sort", "none") == arg) != desc);
+			break;
+		}
 		case "sort-reverse": {
 			string now = this.get_str("sort", "none");
 			if (now == "none") now = "text";

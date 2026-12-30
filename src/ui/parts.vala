@@ -217,6 +217,7 @@ class Dialog : Gtk.Box {
 	private string log_file = "";
 	private long log_pos = 0;
 	private uint log_id = 0;
+	private Gtk.ScrolledWindow? body = null;   // text that may be longer than the window
 	public delegate void Done(bool ok);
 	public Done? on_done = null;
 
@@ -249,7 +250,8 @@ class Dialog : Gtk.Box {
 			l.wrap_mode = Pango.WrapMode.WORD_CHAR;
 			l.max_width_chars = wide ? 72 : 46;
 			if (on(c, "mono")) l.add_css_class("monospace");
-			this.append(this.scrolled(l, view.get_height() - 180));
+			this.body = this.scrolled(l, view.get_height() - 180);
+			this.append(this.body);
 		}
 		if (this.kind == "input") {
 			this.entry = new Gtk.Entry();
@@ -298,7 +300,7 @@ class Dialog : Gtk.Box {
 		this.append(row);
 	}
 
-	private Gtk.Widget scrolled(Gtk.Widget w, int max) {
+	private Gtk.ScrolledWindow scrolled(Gtk.Widget w, int max) {
 		var sw = new Gtk.ScrolledWindow();
 		sw.hscrollbar_policy = Gtk.PolicyType.NEVER;
 		sw.propagate_natural_height = true;
@@ -403,6 +405,7 @@ class Dialog : Gtk.Box {
 		this.log.add_css_class("textview");
 		var sw = new Gtk.ScrolledWindow();
 		sw.child = this.log;
+		this.body = sw;
 		sw.height_request = int.min(260, int.max(100, this.view.get_height() - 140));
 		this.append(sw);
 		if (!this.view.screen.host.can_run()) return;
@@ -474,6 +477,28 @@ class Dialog : Gtk.Box {
 		else if (this.extra.length > 0) this.extra[0].grab_focus();
 	}
 
+	// long text is read with the keys that move in a list
+	private bool scroll_body(string key) {
+		if (this.body == null) return false;
+		var a = this.body.vadjustment;
+		double last = a.upper - a.page_size, to = a.value;
+		if (last <= a.lower) return false;
+		switch (key) {
+		case "up": case "ctrl-p": to -= 40; break;
+		case "down": case "ctrl-n": to += 40; break;
+		case "page-up": to -= a.page_size * 0.9; break;
+		case "page-down": to += a.page_size * 0.9; break;
+		case "home": case "end":
+			// in a line being typed they are its own
+			if (this.entry != null) return false;
+			to = key == "home" ? a.lower : last;
+			break;
+		default: return false;
+		}
+		a.value = to.clamp(a.lower, last);
+		return true;
+	}
+
 	public bool key(string key) {
 		if (key in this.keys) {
 			var r = this.choices == null ? null : this.choices.get_selected_row();
@@ -489,6 +514,7 @@ class Dialog : Gtk.Box {
 			this.step(key == "up" || key == "ctrl-p" ? -1 : 1);
 			return true;
 		}
+		if (this.choices == null && this.scroll_body(key)) return true;
 		if (key == "enter") {
 			var f = this.get_root() == null ? null : this.get_root().get_focus();
 			for (int i = 0; i < this.extra.length; i++) {

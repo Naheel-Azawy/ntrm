@@ -610,11 +610,19 @@ class TableLayout : Layout {
 			var c = (Gtk.ColumnViewColumn) cols.get_item(i);
 			if (c.title != by) continue;
 			var sorter = (Gtk.ColumnViewSorter) this.cv.get_sorter();
-			if (sorter.primary_sort_column == c && (sorter.primary_sort_order == Gtk.SortType.DESCENDING) == desc) return;
+			// GTK keeps arrows on the columns chosen before: one is enough
+			if (sorter.get_n_sort_columns() < 2 && sorter.primary_sort_column == c && (sorter.primary_sort_order == Gtk.SortType.DESCENDING) == desc) return;
 			this.showing = true;
+			this.cv.sort_by_column(null, Gtk.SortType.ASCENDING);
 			this.cv.sort_by_column(c, desc ? Gtk.SortType.DESCENDING : Gtk.SortType.ASCENDING);
 			this.showing = false;
+			return;
 		}
+		var was = (Gtk.ColumnViewSorter) this.cv.get_sorter();
+		if (was.primary_sort_column == null) return;
+		this.showing = true;
+		this.cv.sort_by_column(null, Gtk.SortType.ASCENDING);
+		this.showing = false;
 	}
 
 	public override void update() {
