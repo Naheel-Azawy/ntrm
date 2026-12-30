@@ -48,13 +48,48 @@ class RowBox : Gtk.Box {
 	private string text = "";
 	private bool ansi = false;
 	private bool plain = false;   // its colors are left out
+	private Gdk.RGBA ink = {};    // the color matches are tinted for
+	private bool searched = false;
+	private Pango.AttrList? look = null;   // the colors of its text
+	private unowned View? view = null;   // whose query it is matched with
 
 	// (owned: it may be this.text itself, which the assignment would free)
 	public void say(owned string text, bool ansi, bool selected) {
 		this.text = text;
 		this.ansi = ansi;
 		this.plain = selected && Theme.now().plain_selected;
-		this.lbl.set_markup(item_markup(this.item, text, ansi, "", 0, this.plain));
+		string shown;
+		this.look = null;
+		try {
+			Pango.parse_markup(item_markup(this.item, text, ansi, "", 0, this.plain), -1, 0, out this.look, out shown, null);
+		} catch (Error e) {
+			shown = printable(text);
+		}
+		this.lbl.set_text(shown);
+		this.highlight(true);
+	}
+
+	// `view' is null where the text is not what is searched
+	public void match_with(View? view) {
+		this.view = view;
+		this.highlight();
+	}
+
+	// marks what the query found in the text
+	public void highlight(bool fresh = false) {
+		int[] spans = {};
+		if (this.view != null && this.item != null) spans = this.view.found_in(this.lbl.get_text());
+		if (spans.length == 0 && !this.searched && !fresh) return;
+		this.searched = spans.length > 0;
+		// the color it has, whatever style sheet that is from
+		this.ink = this.get_color();
+		tint_spans(this.lbl, spans, this.ink, this.look);
+	}
+
+	// under the cursor it has another
+	public override void css_changed(Gtk.CssStyleChange change) {
+		base.css_changed(change);
+		if (this.searched && !this.ink.equal(this.get_color())) this.highlight();
 	}
 
 	// under another theme
@@ -237,6 +272,7 @@ class Rows : Object {
 		row.set_cursor_from_name(this.one_click() ? "pointer" : null);
 		bool ansi = this.view.ansi();
 		row.say(it.shown(this.view.field("label")), ansi, selected);
+		row.match_with(this.view);
 		if (it.klass != "" && Lex.valid_id(it.klass)) row.add_css_class(it.klass);
 		if (it.marked) row.add_css_class("marked");
 		if (row.sub != null) {
@@ -623,9 +659,13 @@ class TableLayout : Layout {
 			this.rows.bind(row, it, li.selected);
 			int k = int.parse(field);
 			if (field.has_prefix("@")) {
+				row.match_with(null);
 				row.say("", false, false);
 				row.lbl.set_text(it.attr(this.view.full_path(it), field));
-			} else if (k > 0) row.say(it.shown(k), this.view.ansi(), li.selected);
+			} else if (k > 0) {
+				row.match_with(k == this.view.field("label") ? this.view : null);
+				row.say(it.shown(k), this.view.ansi(), li.selected);
+			}
 		});
 		f.unbind.connect((o) => this.rows.unbind((RowBox) ((Gtk.ListItem) o).child));
 		var c = new Gtk.ColumnViewColumn(title, f);

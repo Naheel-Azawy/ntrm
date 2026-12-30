@@ -536,6 +536,7 @@ class Frame : Gtk.Window, Host {
 	}
 
 	private Gtk.CssProvider? colors = null;
+	private string tinted = "";
 
 	// `fg=' and `bg=': the window's default colors, over any style sheet. Only
 	// checked color values reach the CSS
@@ -545,14 +546,16 @@ class Frame : Gtk.Window, Host {
 		if (css_color(bg)) css.append_printf("window.ntrm.tint.background { background-color: %s; }\n", bg);
 		// labels and symbolic icons take their color from the window
 		if (css_color(fg)) css.append_printf("window.ntrm.tint, window.ntrm.tint label, window.ntrm.tint image { color: %s; }\n", fg);
-		Gdk.RGBA on = {};
-		if (css_color(bg) && on.parse(bg)) ansi_on_light = !Theme.is_dark(on);
+		css.prepend(Theme.own_colors(css_color(bg) ? bg : "", css_color(fg) ? fg : ""));
+		if (css.str == this.tinted) return;
+		this.tinted = css.str;
 		if (this.colors == null) {
 			this.colors = new Gtk.CssProvider();
 			css_add_provider(Gdk.Display.get_default(), this.colors, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2);
 			this.add_css_class("tint");
 		}
 		this.colors.load_from_string(css.str);
+		Theme.now().refresh();
 	}
 
 	private Gtk.CssProvider? styles = null;
@@ -572,16 +575,20 @@ class Frame : Gtk.Window, Host {
 					text = "";
 				}
 			}
+			// a background for the window is seen behind its items
+			if (text.contains("background")) css.append(Theme.CLEAR);
 			css.append(text).append_c('\n');
 		}
-		css.append(item_colors(this.style_color("nb"), this.style_color("nf"),
-			this.style_color("sb"), this.style_color("sf")));
+		string nb = this.style_color("nb"), nf = this.style_color("nf");
+		string sb = this.style_color("sb"), sf = this.style_color("sf");
+		css.append(Theme.own_colors(nb, nf, sb, sf)).append(item_colors(nb, nf, sb, sf));
 		if (this.styles == null) {
 			this.styles = new Gtk.CssProvider();
 			this.styles.parsing_error.connect((section, e) => stderr.printf("ntrm: css: %s\n", e.message));
 			css_add_provider(Gdk.Display.get_default(), this.styles, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 3);
 		}
 		this.styles.load_from_string(css.str);
+		Theme.now().refresh();
 	}
 
 	// a color goes into CSS as it is, so only what a CSS color needs
@@ -600,7 +607,7 @@ class Frame : Gtk.Window, Host {
 		string[] sel = {
 			"gridview.itemview > child:selected", "listview.itemview > row:selected",
 			"columnview.itemview > listview > row:selected", ".side row:selected",
-			".dialog row:selected", ".footer .foot.current"
+			".dialog row:selected", ".footer .foot.current", "popover.menu button.current"
 		};
 		var rows = new StringBuilder();
 		var inside = new StringBuilder();

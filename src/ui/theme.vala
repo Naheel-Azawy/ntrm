@@ -12,6 +12,7 @@ class Theme : Object {
 
 	public Gdk.RGBA fg = {};   // text and background of views
 	public Gdk.RGBA bg = {};
+	public Gdk.RGBA picked_fg = {};   // text on what is selected
 	public bool dark = true;
 	public bool plain_selected = false;   // the colors of text do not show on it
 	public signal void changed();
@@ -73,6 +74,31 @@ class Theme : Object {
 		else if (v == "prefer-light" || live) prefer_dark(0);
 	}
 
+	// colors a window was given take the place of the theme's
+	public void refresh() {
+		this.read();
+		this.changed();
+	}
+
+	// the theme's names for them, so that all that uses these follows; and
+	// lists and entries have no background of their own
+	public static string own_colors(string bg, string fg, string sel_bg = "", string sel_fg = "") {
+		var css = new StringBuilder();
+		string[] names = { "bg_color", bg, "base_color", bg, "fg_color", fg, "text_color", fg,
+			"selected_bg_color", sel_bg, "selected_fg_color", sel_fg };
+		for (int i = 0; i < names.length; i += 2)
+			if (names[i + 1] != "") css.append_printf("@define-color theme_%s %s;\n", names[i], names[i + 1]);
+		if (bg != "") css.append(CLEAR).append("window.ntrm popover > contents, window.ntrm popover > arrow, " +
+			"window.ntrm popover entry { background: @theme_bg_color; color: @theme_fg_color; }\n" +
+			"window.ntrm popover text { background: none; color: inherit; }\n");
+		return css.str;
+	}
+
+	public const string CLEAR = "window.ntrm .itemview, window.ntrm .itemview > listview, " +
+		"window.ntrm entry.search { background-color: transparent; background-image: none; color: inherit; }\n" +
+		"window.ntrm .dialog button:not(.suggested-action):not(.destructive) " +
+		"{ background: alpha(currentColor, 0.12); border-color: alpha(currentColor, 0.25); }\n";
+
 	// once the widgets have the new theme
 	private void again() {
 		if (this.soon != 0) return;
@@ -94,6 +120,7 @@ class Theme : Object {
 		this.fg.alpha = 1;
 		this.dark = is_dark(this.bg);
 		ansi_on_light = !this.dark;
+		if (!theme_color("theme_selected_fg_color", out this.picked_fg)) this.picked_fg = this.fg;
 		// blue is what names of folders have, and most themes the cursor
 		Gdk.RGBA sel, blue = {};
 		blue.parse(this.dark ? ANSI_BASE16[4] : ANSI_LIGHT16[4]);

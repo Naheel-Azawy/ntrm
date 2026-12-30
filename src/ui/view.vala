@@ -62,6 +62,7 @@ class View : Gtk.Box {
 	private bool rebuild = true;          // the layout itself must be made again
 	private bool full = true;             // refilter everything
 	private ulong theme_sig = 0;
+	private string marked_for = "";       // the query the rows show matches of
 	private int appended = 0;             // items not yet in the store
 	private bool rebind = false;          // the same items must be drawn anew
 	private GenericArray<Item>? incoming = null; // an `items list=' block
@@ -653,6 +654,13 @@ class View : Gtk.Box {
 		return this.searching && !this.editing_path ? this.entry.text : "";
 	}
 
+	// what of a text the query matches; for rows to show it
+	public int[] found_in(string text) {
+		string q = this.query_text();
+		if (q == "" || !this.get_on("highlight", true)) return {};
+		return Match.spans(text, q, this.get_str("search", "fuzzy"), q.down() != q);
+	}
+
 	private void scroll_soon() {
 		Idle.add(() => {
 			if (!this.closed && this.layout != null && this.sel.selected < this.store.n_items) this.layout.scroll(this.sel.selected);
@@ -732,6 +740,10 @@ class View : Gtk.Box {
 		this.rebind = false;
 		bool changed = head != was || was != arr.length;
 		if (changed) this.store.splice(head, was - head - tail, arr[head:arr.length - tail]);
+		if (q != this.marked_for && this.layout != null) {
+			this.marked_for = q;
+			each_row(this.layout.widget, (row) => row.highlight());
+		}
 		uint pos = 0;
 		bool found = keep != null && this.store.find(keep, out pos);
 		if (!found && keep != null && this.stay_once) {
@@ -1425,6 +1437,7 @@ class View : Gtk.Box {
 				b.remove_css_class("current");
 				var text = (Gtk.Label) b.child.get_first_child().get_next_sibling();
 				int score = Match.score(text.label, q, "fuzzy", false);
+				tint_entry(b, q);
 				b.visible = score >= 0;
 				if (score < 0) continue;
 				if (score > top) {
@@ -1433,7 +1446,9 @@ class View : Gtk.Box {
 				}
 				shown += b;
 			}
-			if (shown.length > 0) shown[at].add_css_class("current");
+			if (shown.length == 0) return;
+			shown[at].add_css_class("current");
+			tint_entry(shown[at], q);
 		});
 		var keys = new Gtk.EventControllerKey();
 		keys.propagation_phase = Gtk.PropagationPhase.CAPTURE;
@@ -1451,8 +1466,10 @@ class View : Gtk.Box {
 				return true;
 			}
 			shown[at].remove_css_class("current");
+			tint_entry(shown[at], find.text.down());
 			at = (at + step + shown.length) % shown.length;
 			shown[at].add_css_class("current");
+			tint_entry(shown[at], find.text.down());
 			Graphene.Rect r = {};
 			var sw = box.get_ancestor(typeof(Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
 			if (sw != null && shown[at].compute_bounds(box, out r))
@@ -1461,6 +1478,12 @@ class View : Gtk.Box {
 		});
 		find.add_controller(keys);
 		find.search_changed();
+	}
+
+	private static void tint_entry(Gtk.Button b, string q) {
+		var text = (Gtk.Label) b.child.get_first_child().get_next_sibling();
+		var t = Theme.now();
+		tint_spans(text, Match.spans(text.get_text(), q, "fuzzy", false), b.has_css_class("current") ? t.picked_fg : t.fg);
 	}
 
 	// ---- marks ---------------------------------------------------------

@@ -90,6 +90,60 @@ private string symbol_spans(string markup, string font, int pad) {
 }
 
 // markup for an item: its text, with fg/bg
+// A tint behind parts of a label (Match.spans): the color of its text, faint. The
+// letters stay as they are, so that nothing moves while one types. `own' is how
+// the text looks without it. The label must not have markup: GTK would add what
+// is set here to it for good
+void tint_spans(Gtk.Label l, int[] spans, Gdk.RGBA fg, Pango.AttrList? own = null) {
+	if (spans.length == 0) {
+		l.attributes = own;
+		return;
+	}
+	var list = own != null ? own.copy() : new Pango.AttrList();
+	for (int i = 0; i + 1 < spans.length; i += 2) {
+		if (own == null) {
+			tint(list, fg, spans[i], spans[i + 1]);
+			continue;
+		}
+		// each stretch of one look by itself
+		var it = own.get_iterator();
+		do {
+			int a, b;
+			it.range(out a, out b);
+			a = int.max(a, spans[i]);
+			b = int.min(b, spans[i + 1]);
+			if (a >= b) continue;
+			unowned Pango.Attribute? on = it.get(Pango.AttrType.BACKGROUND), ink = it.get(Pango.AttrType.FOREGROUND);
+			if (on == null) {
+				// a color chosen for the list may not read well on the tint
+				if (ink != null) add_attr(list, Pango.attr_foreground_new(part(fg.red), part(fg.green), part(fg.blue)), a, b);
+				tint(list, fg, a, b);
+				continue;
+			}
+			unowned Pango.Color x = ((Pango.AttrColor) on).color;
+			Pango.Color y = { part(fg.red), part(fg.green), part(fg.blue) };
+			if (ink != null) y = ((Pango.AttrColor) ink).color;
+			add_attr(list, Pango.attr_background_new(mix(x.red, y.red), mix(x.green, y.green), mix(x.blue, y.blue)), a, b);
+		} while (it.next());
+	}
+	l.attributes = list;
+}
+
+private const double TINT = 0.27;
+private uint16 part(double v) { return (uint16) (v.clamp(0, 1) * 65535); }
+private uint16 mix(uint16 a, uint16 b) { return (uint16) (a * (1 - TINT) + b * TINT); }
+
+private void tint(Pango.AttrList list, Gdk.RGBA c, int a, int b) {
+	add_attr(list, Pango.attr_background_new(part(c.red), part(c.green), part(c.blue)), a, b);
+	add_attr(list, Pango.attr_background_alpha_new(part(TINT)), a, b);
+}
+
+private void add_attr(Pango.AttrList list, owned Pango.Attribute x, int a, int b) {
+	x.start_index = a;
+	x.end_index = b;
+	list.change((owned) x);
+}
+
 // `plain' leaves colors out
 string item_markup(Item it, string text, bool ansi, string symbols = "", int pad = 0, bool plain = false) {
 	if (plain) return Markup.escape_text(printable(ansi ? ansi_strip(text) : text));

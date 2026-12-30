@@ -123,38 +123,3 @@ public class Item : Object {
 		return sb.str;
 	}
 }
-
-// Matching: fuzzy (a subsequence, better when the hits are together or start
-// words), exact (a substring) or prefix. Case matters only if the query has
-// a capital. Returns a score, or -1.
-namespace Match {
-	public int score(string text, string q, string mode, bool smart_case) {
-		if (q == "") return 0;
-		string t = smart_case ? text : text.down();
-		if (mode == "exact") {
-			int p = t.index_of(q);
-			return p < 0 ? -1 : int.max(0, 10000 - p);
-		}
-		if (mode == "prefix") return t.has_prefix(q) ? int.max(0, 10000 - t.length) : -1;
-		int total = 0;
-		foreach (var part in q.split(" ")) {
-			if (part == "") continue;
-			int p = t.index_of(part);
-			if (p >= 0) {
-				total += 2000 - int.min(p, 500) + (p == 0 || !t[p - 1].isalnum() ? 500 : 0);
-				continue;
-			}
-			int ti = 0, qi = 0, run = 0, s = 0;
-			unichar qc, tc;
-			if (!part.get_next_char(ref qi, out qc)) continue;
-			while (t.get_next_char(ref ti, out tc)) {
-				if (tc != qc) { run = 0; continue; }
-				run++;
-				s += 10 + run * 5;
-				if (!part.get_next_char(ref qi, out qc)) { total += s; s = -1; break; }
-			}
-			if (s != -1) return -1;
-		}
-		return total + int.max(0, 200 - t.length);
-	}
-}

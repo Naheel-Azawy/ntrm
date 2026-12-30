@@ -382,6 +382,34 @@ check own-background "rgb:ffff/ffff/ffff rgb:0000/0000/0000 " "$(cat osc2.out)"
 GTK_THEME=no-such-theme timeout 20 ntrm term -e true >/dev/null 2>&1
 check theme-missing 0 $?
 
+# colors of its own reach all of a window; what matches is tinted, and only that
+if [ -z "$WL" ] && command -v xwd >/dev/null && command -v python3 >/dev/null; then
+	cat >px.py <<'S'
+import struct, sys
+d = sys.stdin.buffer.read()
+h = struct.unpack(">25I", d[:100])
+p = d[h[0] + 12 * h[19]:]
+n = {}
+for y in range(h[5]):
+    for x in range(h[4]):
+        o = y * h[12] + 4 * x
+        c = (p[o + 2], p[o + 1], p[o])
+        n[c] = n.get(c, 0) + 1
+near = lambda c: sum(k for q, k in n.items() if max(abs(a - b) for a, b in zip(q, c)) < 4)
+print("light" if near((250, 250, 250)) > 50 else "dark", "tint" if near((72, 72, 115)) > 100 else "none")
+S
+	printf 'README\nMakefile\nalready\n' | GTK_THEME=Adwaita timeout 30 ntrm menu --window \
+		--nb=#101040 --nf=#e0e0ff --sb=#ffcc00 --sf=#000000 >/dev/null 2>&1 &
+	TP=$!
+	win
+	check own-colors "dark none" "$(xwd -silent -id "$W" | python3 px.py)"
+	xdotool type rea; sleep 0.5
+	check highlight "dark tint" "$(xwd -silent -id "$W" | python3 px.py)"
+	key BackSpace; key BackSpace; key BackSpace
+	check highlight-gone "dark none" "$(xwd -silent -id "$W" | python3 px.py)"
+	key Escape; wait $TP
+fi
+
 # a small file that unpacks to 1.2 GB is shown, in little memory
 if [ -z "$WL" ] && command -v python3 >/dev/null; then
 	python3 - >bomb.png <<'S'

@@ -4,7 +4,7 @@
 public const string VERSION = "0.1";
 
 public const string[] SET_KEYS = {
-	"layout", "prompt", "header", "placeholder", "query", "search", "multi", "cursor", "sort",
+	"layout", "prompt", "header", "placeholder", "query", "search", "highlight", "multi", "cursor", "sort",
 	"fields", "label", "value", "columns", "files", "base", "thumbs", "preview", "preview-at",
 	"preview-size", "preview-as", "path", "status", "empty", "ansi", "run", "stay", "report",
 	"icon-size", "group", "path-home", "empty-icon", "empty-filtered", "status-right", "remember",

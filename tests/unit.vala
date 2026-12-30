@@ -35,7 +35,44 @@ string filt(Filter f, string s, int step = 0) {
 	return (string) o.data;
 }
 
+string spans(string t, string q, string mode = "fuzzy") {
+	var b = new StringBuilder();
+	var s = Match.spans(t, q, mode, q.down() != q);
+	for (int i = 0; i < s.length; i += 2) b.append("[" + t.substring(s[i], s[i + 1] - s[i]) + "]");
+	return b.str;
+}
+
+void test_spans() {
+	check(spans("README.md", "read") == "[READ]", "spans: word");
+	check(spans("readme README", "READ") == "[READ]", "spans: capital: " + spans("readme README", "READ"));
+	check(spans("one two three", "two thr") == "[two][thr]", "spans: words");
+	check(spans("a_b_config_abc.c", "abc.") == "[abc.]", "spans: together");
+	check(spans("axxb a-b", "a-") == "[a-]", "spans: first together");
+	check(spans("abcXdYef", "bdf") == "[b][d][f]", "spans: apart: " + spans("abcXdYef", "bdf"));
+	check(spans("a...ab.c", "abc") == "[ab][c]", "spans: closest: " + spans("a...ab.c", "abc"));
+	check(spans("İstanbul ÉTÉ", "été") == "[ÉTÉ]", "spans: bytes of lower case");
+	check(spans("İstanbul", "ist") != "", "spans: longer in lower case");
+	check(spans("السلام عليكم", "عليكم") == "[عليكم]", "spans: arabic");
+	check(spans("abcabc", "bc", "exact") == "[bc]" && spans("abcabc", "bc", "prefix") == "", "spans: modes");
+	check(spans("abc", "xyz") == "" && spans("abc", "") == "" && spans("abc", "a", "off") == "", "spans: none");
+	var pick = new Rand.with_seed(7);
+	for (int n = 0; n < 20000; n++) {
+		string[] al = { "a", "B", "b", "İ", "ß", "É", "é", " ", "-", "ع", "Σ", "漢", "ẞ" };
+		string t = "", q = "";
+		for (int k = pick.int_range(0, 9); k > 0; k--) t += al[pick.int_range(0, al.length)];
+		for (int k = pick.int_range(0, 5); k > 0; k--) q += al[pick.int_range(0, al.length)];
+		var s = Match.spans(t, q, "fuzzy", q.down() != q);
+		for (int i = 0; i < s.length; i += 2)
+			if (s[i] < 0 || s[i] >= s[i + 1] || s[i + 1] > t.length || !t.substring(s[i], s[i + 1] - s[i]).validate()) {
+				check(false, "spans: bounds: " + t + " / " + q);
+				n = 20000;
+			}
+	}
+}
+
 int main() {
+	test_spans();
+
 	check(run({ "a", "::b", ":: set x=1", "\\:: c", "\\\\d", ":: ", "x :: run=rm" }) ==
 		"i[a]i[::b]c[set]i[:: c]i[\\d]ei[x :: run=rm]", "item/command rule: " + run({ "a", "::b" }));
 	check(run({ ":: items <<E", ":: close", "\\x", "E", "z" }) == "i[:: close]i[\\x]i[z]", "items block");

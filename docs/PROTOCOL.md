@@ -99,6 +99,7 @@ Lines apply in order; rendering is coalesced per frame. When no `:: view` was gi
 | `prompt`, `header`, `placeholder` | text | empty |
 | `query` | initial search text | empty |
 | `search` | `fuzzy exact prefix off` | `fuzzy`; `off` for `bar text image term web` |
+| `highlight` | on/off: tint what the query matched in each item | on |
 | `multi` | `on off` | `off` |
 | `cursor` | index, or `id:ID` | 0 |
 | `sort` | `none`, `text`, or a column name, optional `:desc` | `none` |

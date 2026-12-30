@@ -341,11 +341,25 @@ class Dialog : Gtk.Box {
 			this.entry.changed.connect(() => {
 				this.choices.invalidate_filter();
 				this.choices.select_row(this.first_row());
+				this.tint_choices();
 			});
+			this.choices.row_selected.connect(() => this.tint_choices());
 			this.append(this.entry);
 		}
 		this.choices.select_row(this.choices.get_row_at_index(0));
 		this.append(this.scrolled(this.choices, int.min(320, this.view.get_height() - 190)));
+	}
+
+	private void tint_choices() {
+		string q = this.entry.text;
+		var t = Theme.now();
+		for (int i = 0; i < this.values.length; i++) {
+			var row = this.choices.get_row_at_index(i);
+			if (row == null) return;
+			var l = (Gtk.Label) row.child;
+			if (q == "" && l.attributes == null) continue;
+			tint_spans(l, Match.spans(l.get_text(), q, "fuzzy", q.down() != q), row.is_selected() ? t.picked_fg : t.fg);
+		}
 	}
 
 	private Gtk.ListBoxRow? first_row() {
