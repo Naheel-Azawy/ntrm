@@ -70,8 +70,27 @@ void test_spans() {
 	}
 }
 
+bool better(string a, string b, string q) {
+	bool smart = q.down() != q;
+	return Match.score(a, q, "fuzzy", smart) > Match.score(b, q, "fuzzy", smart);
+}
+
+void test_scores() {
+	check(better("MNT  /dev/sdc1  (14.6G)", "/home/x/2021_Work_QU_smartgrid_security", "sdc"), "score: whole before scattered");
+	check(better("a/b/c/d/e/f/g/h/i/j/abcdefghijklmnopqrstuvwxyz0123456789", "abcdefghijklmnopqrstuvwxyz012345678_9", "abcdefghijklmnopqrstuvwxyz0123456789"), "score: also when long");
+	check(better("my read", "readme", "read"), "score: a word before the start of one");
+	check(better("readme", "bread", "read"), "score: a start before the middle");
+	check(better("bread x/read", "bread x/dread", "read"), "score: best place, not the first");
+	check(better("read", "read x", "read"), "score: shorter first");
+	check(better("one two", "two o_n_e", "one two"), "score: all words whole");
+	check(better("b سلام", "bسلام", "سلام"), "score: words that are not ASCII");
+	check(spans("bread read", "read") == "[read]" && Match.spans("bread read", "read", "fuzzy", false)[0] == 6, "score: tinted where it counts");
+	check(Match.score("abc", "abd", "fuzzy", false) == -1, "score: none");
+}
+
 int main() {
 	test_spans();
+	test_scores();
 
 	check(run({ "a", "::b", ":: set x=1", "\\:: c", "\\\\d", ":: ", "x :: run=rm" }) ==
 		"i[a]i[::b]c[set]i[:: c]i[\\d]ei[x :: run=rm]", "item/command rule: " + run({ "a", "::b" }));

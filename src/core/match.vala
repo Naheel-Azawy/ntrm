@@ -1,7 +1,32 @@
-// Matching: fuzzy (a subsequence, better when the hits are together or start
-// words), exact (a substring) or prefix. Case matters only if the query has
-// a capital. Returns a score, or -1.
+// Matching: fuzzy (each word of the query, whole or as scattered letters), exact
+// (a substring) or prefix. Case matters only if the query has a capital. Returns
+// a score, or -1.
 namespace Match {
+	// at least this where nothing of the query is scattered: such a match is
+	// always before the others
+	public const int WHOLE = 1 << 20;
+
+	private bool letter(char c) {
+		return c.isalnum() || (uint8) c > 127;
+	}
+
+	// where `part' is in `t' as it is, or -1: at best a word of its own, else the
+	// start of one, else the first place
+	private int whole(string t, string part, out int score) {
+		int best = -1;
+		score = 0;
+		for (int p = t.index_of(part); p >= 0; p = t.index_of(part, p + 1)) {
+			bool starts = p == 0 || !letter(t[p - 1]), ends = !letter(t[p + part.length]);
+			int s = 2000 - int.min(p, 400) + (starts ? 500 : 0) + (starts && ends ? 500 : 0);
+			if (s > score) {
+				score = s;
+				best = p;
+			}
+			if (starts && ends) break;
+		}
+		return best;
+	}
+
 	public int score(string text, string q, string mode, bool smart_case) {
 		if (q == "") return 0;
 		string t = smart_case ? text : text.down();
@@ -11,13 +36,15 @@ namespace Match {
 		}
 		if (mode == "prefix") return t.has_prefix(q) ? int.max(0, 10000 - t.length) : -1;
 		int total = 0;
+		bool all_whole = true;
 		foreach (var part in q.split(" ")) {
 			if (part == "") continue;
-			int p = t.index_of(part);
-			if (p >= 0) {
-				total += 2000 - int.min(p, 500) + (p == 0 || !t[p - 1].isalnum() ? 500 : 0);
+			int w;
+			if (whole(t, part, out w) >= 0) {
+				total += w;
 				continue;
 			}
+			all_whole = false;
 			int ti = 0, qi = 0, run = 0, s = 0;
 			unichar qc, tc;
 			if (!part.get_next_char(ref qi, out qc)) continue;
@@ -25,11 +52,12 @@ namespace Match {
 				if (tc != qc) { run = 0; continue; }
 				run++;
 				s += 10 + run * 5;
-				if (!part.get_next_char(ref qi, out qc)) { total += s; s = -1; break; }
+				if (!part.get_next_char(ref qi, out qc)) { total += int.min(s, 1500); s = -1; break; }
 			}
 			if (s != -1) return -1;
 		}
-		return total + int.max(0, 200 - t.length);
+		// the shorter the closer
+		return total + int.max(0, 200 - t.length) + (all_whole ? WHOLE : 0);
 	}
 
 	// What of `text' made it match: pairs of byte offsets, start and end. Letters
@@ -57,7 +85,7 @@ namespace Match {
 		}
 		foreach (var part in q.split(" ")) {
 			if (part == "") continue;
-			int p = t.index_of(part);
+			int w, p = whole(t, part, out w);
 			if (p >= 0) found.add(at, p, p + part.length);
 			else scattered(found, at, t, part);
 		}

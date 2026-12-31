@@ -215,16 +215,18 @@ check drawer-folded "0 one" "$(drawer Return)"
 check drawer-opened "0 two" "$(drawer Right Return)"
 check drawer-escape "0 one" "$(drawer Right Escape Return)"
 
-# `group=dirs': a link to a folder stays before a file that matches better
-mkdir -p grp/target; : >grp/ab; ln -s target grp/a-long-b
+# `group=dirs': a link to a folder stays before a file that matches better, unless
+# only the file has what was typed as it is
+mkdir -p grp/target; : >grp/ab; : >grp/a-b; ln -s target grp/a-long-b
 grouped() {
-	{ { printf '%s\n' ":: set base=$PWD/grp files=on group=dirs" ab a-long-b; sleep 4; } |
+	{ { printf '%s\n' ":: set base=$PWD/grp files=on group=dirs" "$@"; sleep 4; } |
 		timeout 15 ntrm script --window >grp.out 2>grp.err; } &
 	TP=$!
 	win; sleep 0.5; key a; key b; key Return; wait $TP
 	sed -n 2p grp.out
 }
-check dirs-first-filtered a-long-b "$(grouped)"
+check dirs-first-filtered a-long-b "$(grouped a-b a-long-b)"
+check whole-before-dirs ab "$(grouped a-long-b ab)"
 
 # ---- what a script asks of a Wayland desktop
 if [ -n "$WL" ] && command -v wl-paste >/dev/null; then
@@ -409,6 +411,20 @@ TP=$!
 win; key F5; key Home; key Return
 wait $TP
 check sort-desc c "$(sed -n 2p desc.out)"
+
+# what has the typed text whole is before what has only its letters
+cat >rank.sh <<'S'
+eval "$(ntrm shell-lib)"
+L='/work/smartgrid_security\nencfs /data/public\n/dev/sdc1\nsd_x_c\n'
+printf "$L" | nt_block 'ask p kind=pick free=on'
+nt_event; a=$ev_vals
+printf "$L" | nt_block 'ask q kind=pick'
+nt_event; echo "$a|$ev_vals" >rank.out
+S
+timeout 20 ntrm exec --window sh rank.sh >/dev/null 2>&1 &
+TP=$!
+win; sleep 0.5; key s; key d; key c; key Return; sleep 0.7; key s; key d; key c; key Down; key Up; key Return; waitfile rank.out
+check pick-rank "/dev/sdc1|/dev/sdc1" "$(cat rank.out 2>/dev/null)"
 
 # colors of its own reach all of a window; what matches is tinted, and only that
 if [ -z "$WL" ] && command -v xwd >/dev/null && command -v python3 >/dev/null; then

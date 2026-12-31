@@ -195,6 +195,19 @@ class Preview : Gtk.Box {
 	}
 }
 
+// a line of a dialog's list
+class Choice : Gtk.ListBoxRow {
+	public string value;
+	public int order;
+	public int score = 0;
+
+	public Choice(string value, int order, Gtk.Widget child) {
+		this.value = value;
+		this.order = order;
+		this.child = child;
+	}
+}
+
 // `:: ask': a question over the view
 //   kind=confirm|input|choice|pick|log  text=  title=  ok=  cancel=
 //   buttons="A|B|C" (answered b1, b2..)  danger=on  mono=on  wide=on
@@ -205,8 +218,8 @@ class Dialog : Gtk.Box {
 	private string kind;
 	private Gtk.Entry? entry = null;
 	private Gtk.ListBox? choices = null;
+	private Choice? tinted = null;   // the one tinted as selected
 	private bool typed_first = false;   // free=typed: a choice only by its whole name
-	private string[] values = {};
 	private Gtk.Button? ok_b = null;
 	private Gtk.Button? cancel_b = null;
 	private Gtk.Button[] extra = {};
@@ -313,23 +326,23 @@ class Dialog : Gtk.Box {
 	// a list to choose from: the lines of the block, else the items
 	private void make_choices(Cmd c, GenericArray<string>? block) {
 		this.choices = new Gtk.ListBox();
-		string[] texts = {};
+		string[] texts = {}, values = {};
 		if (block != null) {
 			foreach (unowned string l in block.data) {
 				if (l == "" || texts.length >= 4096) continue;
 				texts += l;
-				this.values += l;
+				values += l;
 			}
 		} else {
 			foreach (unowned Item it in this.view.items.data) {
 				texts += it.text;
-				this.values += this.view.value_of(it);
+				values += this.view.value_of(it);
 			}
 		}
-		foreach (var t in texts) {
-			var l = label(printable(t));
+		for (int i = 0; i < texts.length; i++) {
+			var l = label(printable(texts[i]));
 			l.ellipsize = Pango.EllipsizeMode.MIDDLE;
-			this.choices.append(l);
+			this.choices.append(new Choice(values[i], i, l));
 		}
 		this.choices.row_activated.connect(() => this.done(true));
 		if (this.kind == "pick") {
@@ -338,61 +351,63 @@ class Dialog : Gtk.Box {
 			this.width_request = int.min(c.get("wide") != "" ? 520 : 360, int.max(240, this.view.get_width() - 60));
 			this.entry = new Gtk.Entry();
 			this.entry.placeholder_text = this.free ? "Type or choose" : "Search";
-			this.choices.set_filter_func((row) => Match.score(this.values[row.get_index()], this.entry.text, "fuzzy",
-				this.entry.text.down() != this.entry.text) >= 0);
-			this.entry.changed.connect(() => {
-				this.choices.invalidate_filter();
-				this.choices.select_row(this.first_row());
-				this.tint_choices();
+			this.choices.set_filter_func((row) => ((Choice) row).score >= 0);
+			// the best match first
+			this.choices.set_sort_func((a, b) => {
+				var x = (Choice) a;
+				var y = (Choice) b;
+				return x.score != y.score ? (x.score < y.score ? 1 : -1) : x.order - y.order;
 			});
-			this.choices.row_selected.connect(() => this.tint_choices());
+			this.entry.changed.connect(this.match_choices);
+			this.choices.row_selected.connect((row) => {
+				if (this.tinted != null) this.tint_choice(this.tinted);
+				this.tinted = row as Choice;
+				if (this.tinted != null) this.tint_choice(this.tinted);
+			});
 			this.append(this.entry);
 		}
 		this.choices.select_row(this.choices.get_row_at_index(0));
 		this.append(this.scrolled(this.choices, int.min(320, this.view.get_height() - 190)));
 	}
 
-	private void tint_choices() {
+	private void match_choices() {
 		string q = this.entry.text;
-		var t = Theme.now();
-		for (int i = 0; i < this.values.length; i++) {
-			var row = this.choices.get_row_at_index(i);
-			if (row == null) return;
-			var l = (Gtk.Label) row.child;
-			if (q == "" && l.attributes == null) continue;
-			tint_spans(l, Match.spans(l.get_text(), q, "fuzzy", q.down() != q), row.is_selected() ? t.picked_fg : t.fg);
+		bool smart = q.down() != q;
+		Choice? c, own = null;
+		for (int i = 0; (c = this.choices.get_row_at_index(i) as Choice) != null; i++) {
+			c.score = Match.score(c.value, q, "fuzzy", smart);
+			if (c.score >= 0) this.tint_choice(c);
+			if (own == null && c.value.casefold() == q.casefold()) own = c;
 		}
+		this.choices.invalidate_sort();
+		this.choices.invalidate_filter();
+		// with free=typed what is typed counts, unless it is all of a choice
+		c = this.choices.get_row_at_index(0) as Choice;
+		if (this.typed_first && q != "") c = own;
+		this.choices.select_row(c != null && c.score >= 0 ? c : null);
+		var sw = this.choices.get_ancestor(typeof(Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+		if (sw != null) sw.vadjustment.value = 0;
 	}
 
-	private Gtk.ListBoxRow? first_row() {
-		if (this.typed_first && this.entry.text != "") {
-			for (int i = 0; i < this.values.length; i++)
-				if (this.values[i].casefold() == this.entry.text.casefold()) return this.choices.get_row_at_index(i);
-			return null;
-		}
-		for (int i = 0; i < this.values.length; i++) {
-			if (Match.score(this.values[i], this.entry.text, "fuzzy", this.entry.text.down() != this.entry.text) >= 0)
-				return this.choices.get_row_at_index(i);
-		}
-		return null;
+	private void tint_choice(Choice c) {
+		string q = this.entry.text;
+		var t = Theme.now();
+		var l = (Gtk.Label) c.child;
+		if (q == "" && l.attributes == null) return;
+		tint_spans(l, Match.spans(l.get_text(), q, "fuzzy", q.down() != q), c.is_selected() ? t.picked_fg : t.fg);
 	}
 
 	private void step(int d) {
 		var now = this.choices.get_selected_row();
-		int i = now == null ? -1 : now.get_index();
-		for (i += d; i >= 0 && i < this.values.length; i += d) {
-			var row = this.choices.get_row_at_index(i);
-			if (this.entry == null || Match.score(this.values[i], this.entry.text, "fuzzy",
-			    this.entry.text.down() != this.entry.text) >= 0) {
-				this.choices.select_row(row);
-				// keep it in sight without taking the keyboard from the entry
-				var sw = this.choices.get_ancestor(typeof(Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
-				Graphene.Rect r = {};
-				if (sw != null && row.compute_bounds(this.choices, out r))
-					sw.vadjustment.clamp_page(r.origin.y, r.origin.y + r.size.height);
-				break;
-			}
-		}
+		var row = this.choices.get_row_at_index(now == null ? 0 : now.get_index() + d) as Choice;
+		// (those that do not match are all at the end)
+		if (row == null || row.score < 0) return;
+		this.choices.select_row(row);
+		// keep it in sight without taking the keyboard from the entry
+		var sw = this.choices.get_ancestor(typeof(Gtk.ScrolledWindow)) as Gtk.ScrolledWindow;
+		Graphene.Rect r = {};
+		if (sw != null && row.compute_bounds(this.choices, out r))
+			sw.vadjustment.clamp_page(r.origin.y, r.origin.y + r.size.height);
 	}
 
 	// the output of a command, as it is written
@@ -454,9 +469,9 @@ class Dialog : Gtk.Box {
 				// a path or what matches nothing is taken as typed
 				string t = this.entry.text;
 				if (r == null || t.has_prefix("/") || t.has_prefix("~")) text = t;
-				else text = this.values[r.get_index()];
+				else text = ((Choice) r).value;
 			} else if (r != null) {
-				text = this.values[r.get_index()];
+				text = ((Choice) r).value;
 			} else if (ok && this.kind == "pick") {
 				return;
 			}
@@ -502,7 +517,7 @@ class Dialog : Gtk.Box {
 	public bool key(string key) {
 		if (key in this.keys) {
 			var r = this.choices == null ? null : this.choices.get_selected_row();
-			this.view.answered(this.id, true, r != null ? this.values[r.get_index()] :
+			this.view.answered(this.id, true, r != null ? ((Choice) r).value :
 				this.entry != null ? this.entry.text : null, key);
 			return true;
 		}

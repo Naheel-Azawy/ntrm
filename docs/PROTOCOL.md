@@ -290,7 +290,8 @@ of files that `ls` sorts:
 A click on the Size header then sends `sort 1 view=main name=Size` with the current item.
 
 `group=dirs` keeps folders, and links to folders, before files: under every sort order and while a
-filter is typed (within each group the usual order or score decides). Example: `:: set base=/etc files=on group=dirs`
+filter is typed (within each group the usual order or score decides; what has the typed words whole is before
+what only has their letters). Example: `:: set base=/etc files=on group=dirs`
 
 A `side` block holds lines `TEXT TAB VALUE TAB ICON TAB SECTION TAB eject`; clicks send `go from=side` or
 `go from=eject`. A `menu NAME` block holds `LABEL`, `-`, or `ID TAB LABEL TAB options`

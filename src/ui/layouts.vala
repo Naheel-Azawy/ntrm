@@ -45,6 +45,7 @@ class RowBox : Gtk.Box {
 	public Gtk.Label? sub = null;
 	public Item? item = null;
 	public bool handle = false;   // its icon and name drag
+	public signal void beside(double x, double y);   // a right click next to it, in its cell
 	private string text = "";
 	private bool ansi = false;
 	private bool plain = false;   // its colors are left out
@@ -157,6 +158,7 @@ class Rows : Object {
 		row.add_controller(click);
 		li.notify["selected"].connect(() => row.picked(li.selected));
 		add_long_press(row, (x, y) => this.other_button(row, li, 3, x, y));
+		row.beside.connect((x, y) => this.other_button(row, li, 3, x, y));
 		double down_x = 0, down_y = 0;
 		click.pressed.connect((n, x, y) => { down_x = x; down_y = y; });
 		click.released.connect((n, x, y) => {

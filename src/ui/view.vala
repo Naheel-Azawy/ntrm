@@ -241,7 +241,16 @@ class View : Gtk.Box {
 	// the menu of the empty space, if this is empty space
 	private bool empty_menu(double x, double y) {
 		string name = this.get_str("menu-empty");
-		if (name == "" || this.dialog != null || row_at(this.holder, x, y) != null) return false;
+		if (this.dialog != null) return false;
+		// a click on an item itself does not come here
+		var row = row_at(this.holder, x, y);
+		if (row != null) {
+			Graphene.Point at = { (float) x, (float) y }, p;
+			if (!this.holder.compute_point(row, at, out p)) return false;
+			row.beside(p.x, p.y);
+			return true;
+		}
+		if (name == "") return false;
 		this.clear_marks();
 		this.popup_point(name, this.holder, x, y);
 		return true;
@@ -749,6 +758,8 @@ class View : Gtk.Box {
 		} else if (q != "") {
 			hit.sort_with_data((a, b) => {
 				if (a.section != b.section) return a.section - b.section;
+				bool v = a.score >= Match.WHOLE, w = b.score >= Match.WHOLE;
+				if (v != w) return v ? -1 : 1;
 				if (dirs_first) {
 					bool x = a.is_dir(this.full_path(a)), y = b.is_dir(this.full_path(b));
 					if (x != y) return x ? -1 : 1;
