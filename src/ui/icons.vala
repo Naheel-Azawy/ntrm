@@ -7,6 +7,7 @@ public class IconPic : Gtk.Widget {
 	private Gdk.Paintable? pic = null;
 	private int side = 16;
 	public bool fill = false;   // as large as the room it is given, not as its size
+	public bool stretch = false;   // and of its shape
 	public signal void pictured(double ratio);
 
 	static construct {
@@ -54,6 +55,7 @@ public class IconPic : Gtk.Widget {
 		if (this.fill) {
 			w = this.get_width();
 			h = this.get_height();
+			if (this.stretch) ratio = 0;
 			if (ratio > 0 && w > h * ratio) w = h * ratio;
 			else if (ratio > 0) h = w / ratio;
 		} else if (ratio > 1) h = w / ratio;
@@ -169,6 +171,7 @@ class IconFileJob {
 	public string       path;
 	public int          px;             // pixels to decode
 	public int          size    = 0;    // logical size it is shown at
+	public bool         fit     = true; // enlarged to that; else whoever draws it does
 	public IconRequest? resolve = null; // set: query the file's type, don't decode
 
 	public IconFileJob(string key, string path, int px) {
@@ -412,6 +415,8 @@ class IconLoader {
 		try {
 			var job = new IconFileJob(r.key, path, r.size * r.scale);
 			job.size = r.size;
+			var img = r.image();
+			job.fit = img == null || !img.fill;
 			this.pool.add(job);
 		} catch (ThreadError e) {
 			this.job_ended();
@@ -540,8 +545,8 @@ class IconLoader {
 			return;
 		}
 		Gdk.Pixbuf? pb = null;
-		var im = Images.decode(job.path, job.px, true, 40 * 1024 * 1024);
-		if (im != null) pb = fit_up(im, job.px);
+		var im = Images.decode(job.path, job.px, job.fit, 40 * 1024 * 1024);
+		if (im != null) pb = job.fit ? fit_up(im, job.px) : im;
 		string key = job.key;
 		int size = job.size;
 		GLib.Idle.add(() => {

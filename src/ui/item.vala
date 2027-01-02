@@ -1,5 +1,14 @@
 // One line of a view, and the file attributes shown for files.
 
+// Items of a mosaic that keep their places, as the windows of a desktop do
+public class Group : Object {
+	public string name;
+	public string text;
+	public string cursor;   // the value of the item it is entered at
+	public int width;
+	public int height;
+}
+
 public class Item : Object {
 	public string  id      = "";
 	public string  text    = "";
@@ -27,10 +36,12 @@ public class Item : Object {
 	public bool    placed  = false;   // mosaic: x, y is where it really is
 	public int     x       = 0;
 	public int     y       = 0;
+	public string  group   = "";      // mosaic: size and position are in that one
 	public string  show = "";         // accept puts that view in this one's place
 	public string[]? fields = null;
 	public int     score   = 0;
 	public int     order   = 0;
+	public uint    place   = 0;       // in the list, as last seen by a mosaic with groups
 
 	private bool info_tried = false;
 	private FileInfo? finfo = null;
@@ -40,7 +51,7 @@ public class Item : Object {
 		return string.joinv("\x1f", { this.text, this.id, this.value ?? "\x1e", this.icon, this.sub,
 			this.tip, this.run, this.confirm, this.menu, this.data, this.when, this.section.to_string(),
 			this.at, this.klass, this.fg, this.bg, this.ellipsize ? "e" : "", this.marked ? "m" : "", this.spacing.to_string(), this.hover ? "" : "s", this.show,
-			"%d %d %d %d %d".printf(this.width, this.height, this.placed ? 1 : 0, this.x, this.y) });
+			"%d %d %d %d %d".printf(this.width, this.height, this.placed ? 1 : 0, this.x, this.y), this.group });
 	}
 
 	// was the file read, and has it changed since?

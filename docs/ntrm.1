@@ -301,6 +301,9 @@ Starts marked (with
 .BR size "=WxH, " pos =X,Y
 In a mosaic: the shape and relative size of the item, and where it really is.
 .TP
+.BR group =NAME
+In a mosaic: the group the size and the position are in.
+.TP
 .BR ellipsize ", " spacing ", " hover
 Bar items: cut long text; pixels between characters (0 to 64);
 .B off
@@ -336,6 +339,9 @@ Show a view in place of the current one, or beside it. With
 .BR narrow\-below=W ,
 a narrow window moves it underneath, or folds it away with
 .BR narrow=drawer .
+.TP
+.B :: group NAME size=WxH \fR[\fBtext=T\fR] [\fBcursor=VALUE\fR]
+Group of a mosaic, whose items are shown where they really are; it comes before them.
 .TP
 .B :: hide NAME
 Remove a view from a split.

@@ -69,6 +69,7 @@ The writer chooses the sentinel; the shell library chooses a random one. Quoted,
 | `:: set key=value...` | view settings (5.4) |
 | `:: view NAME [key=value...]` | create view NAME, empty and hidden, and direct the following lines to it |
 | `:: show NAME [at=left\|right\|up\|down] [size=N%]` | display view NAME in place of the current one, or with `at=` beside it in a split |
+| `:: group NAME size=WxH [text=T] [cursor=VALUE]` | a group of a mosaic, before its items; `clear` removes it |
 | `:: hide NAME` | remove a view from a split |
 | `:: bind KEY ACTION [ARG]` | key binding (5.6); `:: unbind KEY` removes one |
 | `:: menu NAME <<SENT` | define a popup menu; each line is an entry |
@@ -334,6 +335,19 @@ they really are, and the arrows follow that; otherwise they are in the order giv
     :: item "Editor" icon=/tmp/a.png size=960x1080 pos=960,0
     :: item "Terminal" icon=/tmp/b.png size=960x1080 pos=0,0
 
+Groups keep the real arrangement, overlaps included. Each has a size, which the places of its items are in, and
+a name to show under it. The groups are what is packed, each in its own shape, and those of one shape are in a
+grid. They come before their items; what comes later is over what came before, and the item under the cursor is
+over all of its group:
+
+    :: set layout=mosaic cursor=value:b
+    :: group 1 size=1920x1080 text="1" cursor=a
+    :: item "Editor" value=a group=1 size=960x1080 pos=0,0 icon=/tmp/a.png
+    :: item "Terminal" value=b group=1 size=960x1080 pos=960,0 icon=/tmp/b.png
+
+`cursor=` of a group is the value of the item that the arrows enter it at, and that a click beside its items
+opens. The name of the item under the cursor is shown after that of its group. Items in no group are not shown.
+
 Files work as in a grid: `:: set layout=mosaic files=on thumbs=on base=/home/me/Pictures`.
 
 ## Refreshing a list
@@ -392,6 +406,7 @@ an element drawn by a terminal program) and not after `:: set run=off`.
 | `when=idle` / `when=search` | shown only without / only with a query | `:: item Calculator when=search` |
 | `size=WxH` | in a mosaic, the shape of the item, and its size relative to the others | `:: item Editor icon=/tmp/a.png size=1280x720` |
 | `pos=X,Y` | in a mosaic, where the item really is (top left corner) | `:: item Editor icon=/tmp/a.png size=1280x720 pos=1920,0` |
+| `group=NAME` | in a mosaic, what `size` and `pos` are in: see Mosaic | `:: item Editor group=1 size=960x1080 pos=0,0` |
 | `at=footer` | a button pinned below the items; arrows walk into it | `:: item "All apps" at=footer run="ntrm menu apps"` |
 | `at=footer menu=NAME` | a button and an arrow that opens the menu | `:: item Lock at=footer menu=power run=lock` |
 | `show=VIEW` | activating the item puts that view where this one is (instead of `run=`) | `:: item "All apps" at=footer show=all` |

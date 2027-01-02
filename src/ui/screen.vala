@@ -296,6 +296,18 @@ class Stage : Gtk.Box {
 		case "item":
 			this.add_item(c);
 			break;
+		case "group": {
+			var g = new Group();
+			g.name = c.arg(0);
+			g.text = c.get("text");
+			g.cursor = c.get("cursor");
+			if (!Lex.valid_id(g.name) || !Mosaic.pair(c.get("size"), "x", 1, out g.width, out g.height)) {
+				this.report_error("a group needs a name and a size");
+				break;
+			}
+			this.cur().add_group(g);
+			break;
+		}
 		case "items":
 			if (!c.has("list")) break;
 			if (block == null) this.cur().begin_list();
@@ -467,6 +479,7 @@ class Stage : Gtk.Box {
 		it.show = c.get("show");
 		if (c.has("size") && !Mosaic.pair(c.get("size"), "x", 1, out it.width, out it.height)) this.report_error("bad size");
 		if (c.has("pos") && !(it.placed = Mosaic.pair(c.get("pos"), ",", -Mosaic.MOST, out it.x, out it.y))) this.report_error("bad pos");
+		it.group = c.get("group");
 		it.fg = c.get("fg");
 		it.bg = c.get("bg");
 		it.marked = c.has("mark") || (c.args.length > 1 && c.arg(1) == "mark");

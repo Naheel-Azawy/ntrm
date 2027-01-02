@@ -328,6 +328,39 @@ columnview.itemview > listview > row > cell .marked {
     border-radius: 0;
 }
 
+/* what is in a group of a mosaic is a picture of its own place: a line around it
+   shows the cursor, and nothing else does */
+gridview.mosaic > child.placed, gridview.mosaic > child.placed:hover, gridview.mosaic > child.placed:selected {
+    background-color: @theme_bg_color;
+}
+
+gridview.mosaic > child.placed .itemrow {
+    padding: 0;
+    margin: 0;
+    border-spacing: 0;
+}
+
+gridview.mosaic > child.placed:hover:not(:selected) {
+    box-shadow: 0 0 0 2px alpha(@theme_selected_bg_color, 0.5);
+}
+
+gridview.mosaic > child.placed:selected {
+    box-shadow: 0 0 0 4px @theme_selected_bg_color;
+}
+
+gridview.mosaic > group > .frame {
+    background-color: alpha(currentColor, 0.1);
+}
+
+gridview.mosaic > group > label {
+    opacity: 0.7;
+}
+
+gridview.mosaic > group.current > label {
+    opacity: 1;
+    font-weight: bold;
+}
+
 gridview.itemview .itemrow {
     padding: 8px 4px;
 }

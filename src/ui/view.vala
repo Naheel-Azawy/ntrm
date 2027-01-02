@@ -508,6 +508,16 @@ class View : Gtk.Box {
 		this.refresh_soon();
 	}
 
+	public HashTable<string, Group> groups = new HashTable<string, Group>(str_hash, str_equal);
+	public GenericArray<Group> group_list = new GenericArray<Group>();
+
+	// before its items
+	public void add_group(Group g) {
+		if (this.groups.contains(g.name) || this.group_list.length >= Limit.ITEMS) return;
+		this.groups[g.name] = g;
+		this.group_list.add(g);
+	}
+
 	public void add_text(string text) {
 		var it = new Item();
 		it.text = text;
@@ -585,6 +595,8 @@ class View : Gtk.Box {
 		this.list_name = "";
 		this.items.length = 0;
 		this.by_id.remove_all();
+		this.groups.remove_all();
+		this.group_list.length = 0;
 		this.appended = 0;
 		this.full = true;
 		this.cursor_applied = false;

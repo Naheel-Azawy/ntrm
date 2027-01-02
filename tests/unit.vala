@@ -160,6 +160,40 @@ void test_mosaic() {
 	m.pack(1920, 1080, 10, 30, 10, 100);
 	check(seen_in(m) == "1 0/3 2", "placed as they are");
 
+	m = tiles_of({ 1.6, 1.6, 1.6 });
+	m.pack(1600, 1000, 10, 30, 10, 100);
+	check(seen_in(m) == "0 1/2", "what does not fill a row is last");
+
+	// two desktops: one with halves and something over them, one with two alike
+	var groups = new GenericArray<GroupTile>();
+	for (int i = 0; i < 2; i++) groups.add(new GroupTile(1000, 500));
+	int[,] inside = { { 0, 0, 0, 500, 500 }, { 0, 500, 0, 500, 500 }, { 0, 300, 101, 400, 300 }, { 1, 0, 0, 1000, 500 }, { 1, 0, 0, 1000, 500 } };
+	list = new GenericArray<Tile>();
+	for (int i = 0; i < 5; i++) {
+		var t = new Tile();
+		t.at = i;
+		t.row = inside[i, 0];
+		t.w = inside[i, 3];
+		t.h = inside[i, 4];
+		t.cx = inside[i, 1] + t.w / 2;
+		t.cy = inside[i, 2] + t.h / 2;
+		list.add(t);
+	}
+	var packed = new GenericArray<Tile>();
+	foreach (var g in groups.data) packed.add(g);
+	m = new Mosaic(packed);
+	m.pack(1000, 1100, 0, 20, 10, 100);
+	foreach (var g in groups.data) g.frame(20);
+	foreach (var t in list.data) groups[t.row].put(t);
+	check(list[0].x + list[0].cw == list[1].x && list[0].ch == groups[0].fh && list[3].cw == groups[1].fw, "what touches still does");
+	check(groups[0].fw == 2 * groups[0].fh && groups[0].fy + groups[0].fh + 20 <= groups[1].fy, "groups keep their shape");
+	var inner = new Groups(groups, list, { 2, -1 });
+	check(inner.go("left", 2, 0) == 0 && inner.go("right", 2, 0) == 1 && inner.go("right", 0, 0) == 2, "sides in a group");
+	check(inner.go("down", 2, 0) == 3 || inner.go("down", 2, 0) == 4, "below is the next group");
+	check(inner.go("up", 3, 0) == 2 && inner.go("up", 2, 0) == -1, "a group is entered at its own");
+	check(inner.go("right", 3, 0) == 4 && inner.go("left", 4, 0) == 3, "one over another");
+	check(inner.go("left", 3, 0) == 2 && inner.go("first", 4, 0) == 2, "around the groups");
+
 	var rnd = new Rand.with_seed(3);
 	bool ok = true;
 	for (int i = 0; i < 2000 && ok; i++) {

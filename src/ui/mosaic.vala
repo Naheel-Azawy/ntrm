@@ -11,8 +11,30 @@ class MosaicCell : Gtk.Box {
 	}
 }
 
+// The backdrop and the name of a group
+class GroupCell : Gtk.Box {
+	public Gtk.Box frame = new Gtk.Box(Gtk.Orientation.VERTICAL, 0);
+	public Gtk.Label lbl = new Gtk.Label("");
+	public Group? group = null;
+
+	static construct {
+		set_css_name("group");
+	}
+
+	public GroupCell() {
+		Object(orientation: Gtk.Orientation.VERTICAL, spacing: 6);
+		this.frame.add_css_class("frame");
+		this.frame.vexpand = true;
+		this.frame.halign = Gtk.Align.CENTER;
+		this.lbl.ellipsize = Pango.EllipsizeMode.END;
+		this.append(this.frame);
+		this.append(this.lbl);
+	}
+}
+
 class MosaicBox : Gtk.Widget {
 	private const int GAP = 12;
+	private const int GROUP_GAP = 24;
 	private const int NAMED_MOST = 256;   // an icon of the theme gets no larger
 
 	private unowned View view;
@@ -26,6 +48,9 @@ class MosaicBox : Gtk.Widget {
 	private string packed = "";   // what it was last packed for
 	private int high = 0;         // and the height that took
 	private int want = -1;        // to be scrolled to
+	private Groups? inside = null;   // the items at their places, if there are groups
+	private GenericArray<Group> shown = new GenericArray<Group>();   // that have items
+	private GenericArray<GroupCell> group_cells = new GenericArray<GroupCell>();
 
 	static construct {
 		set_css_name("gridview");
@@ -101,6 +126,13 @@ class MosaicBox : Gtk.Widget {
 	private void refresh() {
 		this.stale = false;
 		this.packed = "";
+		this.inside = null;
+		this.shown.length = 0;
+		if (this.view.group_list.length > 0) {
+			this.refresh_groups();
+			return;
+		}
+		foreach (unowned GroupCell g in this.group_cells.data) g.set_child_visible(false);
 		var list = new GenericArray<Tile>();
 		bool subs = false;
 		for (int i = 0; i < (int) this.view.store.n_items; i++) {
@@ -120,8 +152,77 @@ class MosaicBox : Gtk.Widget {
 		this.mosaic = new Mosaic((owned) list);
 	}
 
+	// a tile for each group that has items
+	private void refresh_groups() {
+		var by_group = new HashTable<string, GenericArray<Item>>(str_hash, str_equal);
+		for (uint i = 0; i < this.view.store.n_items; i++) {
+			var it = (Item) this.view.store.get_item(i);
+			if (!this.view.groups.contains(it.group)) continue;
+			if (!by_group.contains(it.group)) by_group[it.group] = new GenericArray<Item>();
+			it.place = i;
+			by_group[it.group].add(it);
+		}
+		var groups = new GenericArray<GroupTile>();
+		var tiles = new GenericArray<Tile>();
+		int[] entry = {};
+		foreach (unowned Group g in this.view.group_list.data) {
+			unowned GenericArray<Item>? items = by_group[g.name];
+			if (items == null) continue;
+			// in the order they came, which a search changes
+			items.sort_with_data((a, b) => a.order - b.order);
+			int enter = -1;
+			foreach (unowned Item it in items.data) {
+				var t = new Tile();
+				t.at = (int) it.place;
+				t.row = groups.length;
+				t.w = it.width > 0 ? it.width : g.width;
+				t.h = it.height > 0 ? it.height : g.height;
+				t.cx = it.x + t.w / 2;
+				t.cy = it.y + t.h / 2;
+				if (g.cursor != "" && this.view.value_of(it) == g.cursor) enter = tiles.length;
+				tiles.add(t);
+			}
+			entry += enter;
+			groups.add(new GroupTile(g.width, g.height));
+			this.shown.add(g);
+			if (this.group_cells.length < groups.length) this.group_cells.add(this.make_group());
+		}
+		for (int i = groups.length; i < this.group_cells.length; i++) this.group_cells[i].set_child_visible(false);
+		var list = new GenericArray<Tile>();
+		foreach (unowned GroupTile g in groups.data) list.add(g);
+		this.mosaic = new Mosaic((owned) list);
+		this.inside = new Groups(groups, tiles, entry);
+	}
+
+	// one click on the free space or the name goes where the arrows would
+	private GroupCell make_group() {
+		var cell = new GroupCell();
+		cell.set_parent(this);
+		var click = new Gtk.GestureClick();
+		click.released.connect((n, x, y) => {
+			if (!this.rows.one_click() || !cell.contains(x, y) || this.inside == null) return;
+			for (int i = 0; i < this.inside.tiles.length; i++) {
+				if (this.shown[this.inside.tiles[i].row] != cell.group) continue;
+				int enter = this.inside.entry[this.inside.tiles[i].row];
+				this.view.sel.selected = this.inside.tiles[enter >= 0 ? enter : i].at;
+				this.view.accept("mouse-1");
+				return;
+			}
+		});
+		cell.add_controller(click);
+		return cell;
+	}
+
+	private int name_height() {
+		int h;
+		if (this.group_cells.length == 0) return 0;
+		this.group_cells[0].lbl.measure(Gtk.Orientation.VERTICAL, -1, out h, null, null, null);
+		return h + this.group_cells[0].spacing;
+	}
+
 	private int pack(int width, int height) {
 		if (this.stale) this.refresh();
+		if (this.inside != null) return this.pack_groups(width, height);
 		int w, h, lbl;
 		this.probe.measure(Gtk.Orientation.HORIZONTAL, -1, out w, null, null, null);
 		this.probe.measure(Gtk.Orientation.VERTICAL, -1, out h, null, null, null);
@@ -132,6 +233,63 @@ class MosaicBox : Gtk.Widget {
 			this.high = this.mosaic.pack(width, height, int.max(0, w - lbl), h, GAP, this.view.icon_size());
 		}
 		return this.high;
+	}
+
+	private int pack_groups(int width, int height) {
+		int below = this.name_height();
+		string now = "%d %d %d".printf(width, height, below);
+		if (now == this.packed) return this.high;
+		this.packed = now;
+		this.high = this.mosaic.pack(width, height, 0, below, GROUP_GAP, this.view.icon_size());
+		foreach (unowned GroupTile g in this.inside.groups.data) g.frame(below);
+		foreach (unowned Tile t in this.inside.tiles.data) this.inside.groups[t.row].put(t);
+		return this.high;
+	}
+
+	// what has a cell, each after what it is over; the one under the cursor is over all
+	private GenericArray<Tile> spots() {
+		if (this.inside == null) return this.mosaic.tiles;
+		var all = new GenericArray<Tile>();
+		unowned Tile? top = null;
+		foreach (unowned Tile t in this.inside.tiles.data) {
+			if (t.at == (int) this.view.sel.selected) top = t;
+			else all.add(t);
+		}
+		if (top != null) all.add(top);
+		return all;
+	}
+
+	private void allocate_groups(double top, double bottom) {
+		unowned Gtk.Widget? last = null;
+		for (int i = 0; i < this.shown.length; i++) {
+			unowned GroupTile t = this.inside.groups[i];
+			unowned GroupCell cell = this.group_cells[i];
+			cell.group = this.shown[i];
+			bool near = t.y + t.ch >= top && t.y <= bottom;
+			cell.set_child_visible(near);
+			if (cell.get_prev_sibling() != last) cell.insert_after(this, last);
+			last = cell;
+			if (!near) continue;
+			this.name_group(i);
+			cell.frame.set_size_request(t.fw, t.fh);
+			int least;
+			cell.measure(Gtk.Orientation.HORIZONTAL, -1, out least, null, null, null);
+			cell.measure(Gtk.Orientation.VERTICAL, -1, out least, null, null, null);
+			cell.allocate(t.cw, t.y + t.ch - t.fy, -1, new Gsk.Transform().translate({ t.x, t.fy }));
+		}
+	}
+
+	// its own name, and that of its item under the cursor
+	private void name_group(int i) {
+		var cur = this.view.current();
+		string text = this.shown[i].text;
+		bool here = cur != null && cur.group == this.shown[i].name;
+		if (here) text += (text == "" ? "" : ": ") + cur.shown(this.view.field("label"));
+		unowned GroupCell cell = this.group_cells[i];
+		text = printable(text);
+		if (cell.lbl.label != text) cell.lbl.label = text;
+		if (here) cell.add_css_class("current");
+		else cell.remove_css_class("current");
 	}
 
 	// at least as high as with the smallest pictures: the rest is for the view to give
@@ -149,7 +307,9 @@ class MosaicBox : Gtk.Widget {
 		double top = this.scroll.value - near, bottom = this.scroll.value + this.scroll.page_size + near;
 		var now = new HashTable<Item, MosaicCell>(direct_hash, direct_equal);
 		Tile[] seen = {};
-		foreach (unowned Tile t in this.mosaic.tiles.data) {
+		if (this.inside != null) this.allocate_groups(top, bottom);
+		var spots = this.spots();   // (held: the loop does not)
+		foreach (unowned Tile t in spots.data) {
 			if (t.y + t.ch < top || t.y > bottom) continue;
 			seen += t;
 			var it = (Item) this.view.store.get_item(t.at);
@@ -164,6 +324,7 @@ class MosaicBox : Gtk.Widget {
 			this.spare.add(cell);
 		});
 		this.cells = now;
+		unowned Gtk.Widget? last = this.shown.length == 0 ? null : this.group_cells[this.shown.length - 1];
 		foreach (unowned Tile t in seen) {
 			var it = (Item) this.view.store.get_item(t.at);
 			var cell = this.cells[it];
@@ -178,6 +339,13 @@ class MosaicBox : Gtk.Widget {
 			}
 			cell.row.at = t.at;
 			this.show_cursor(cell, selected);
+			if (this.inside != null) {
+				cell.add_css_class("placed");
+				cell.row.lbl.visible = cell.row.sub.visible = false;
+				cell.row.img.stretch = !named(this.view, it);   // its place is rounded to pixels
+				if (cell.get_prev_sibling() != last) cell.insert_after(this, last);
+				last = cell;
+			}
 			int least;
 			cell.measure(Gtk.Orientation.HORIZONTAL, -1, out least, null, null, null);
 			cell.measure(Gtk.Orientation.VERTICAL, -1, out least, null, null, null);
@@ -199,6 +367,8 @@ class MosaicBox : Gtk.Widget {
 	private void ask(MosaicCell cell, Item it) {
 		int side = int.max(cell.row.img.get_width(), cell.row.img.get_height()), size = 128;
 		while (size < side && size < 2048) size *= 2;
+		// those in groups come in about the size they are shown at
+		if (this.inside != null) size = 2048;
 		if (named(this.view, it)) size = int.min(size, NAMED_MOST);
 		if (size <= cell.asked) return;
 		cell.asked = size;
@@ -214,27 +384,37 @@ class MosaicBox : Gtk.Widget {
 	private void mark_cursor() {
 		var cur = this.view.current();
 		this.cells.foreach((it, cell) => this.show_cursor(cell, it == cur));
+		if (this.inside != null) this.queue_allocate();
 	}
 
 	public void scroll_to(int pos) {
-		if (this.stale) this.want = pos;
+		// (nor is there a place to scroll to before it is shown)
+		if (this.stale || this.scroll.page_size <= 0) this.want = pos;
 		else this.reveal(pos);
 	}
 
 	private void reveal(int pos) {
-		foreach (unowned Tile t in this.mosaic.tiles.data) {
-			if (t.at == pos) this.scroll.clamp_page(t.y - GAP, t.y + t.ch + GAP);
+		var spots = this.spots();   // (held: the loop does not)
+		foreach (unowned Tile t in spots.data) {
+			if (t.at == pos && this.inside != null) {
+				unowned GroupTile g = this.inside.groups[t.row];
+				this.scroll.clamp_page(g.y - GROUP_GAP, g.y + g.ch + GROUP_GAP);
+			} else if (t.at == pos) this.scroll.clamp_page(t.y - GAP, t.y + t.ch + GAP);
 		}
 	}
 
 	private bool cursor_shown() {
-		foreach (unowned Tile t in this.mosaic.tiles.data)
+		var spots = this.spots();   // (held: the loop does not)
+		foreach (unowned Tile t in spots.data)
 			if (t.at == (int) this.view.sel.selected)
 				return t.y + t.ch > this.scroll.value && t.y < this.scroll.value + this.scroll.page_size;
 		return false;
 	}
 
-	public int go(string way, int pos) { return this.mosaic.go(way, pos, (int) this.scroll.page_size); }
+	public int go(string way, int pos) {
+		int page = (int) this.scroll.page_size;
+		return this.inside != null ? this.inside.go(way, pos, page) : this.mosaic.go(way, pos, page);
+	}
 
 	public RowBox? row_of(Item? it) {
 		var cell = it == null ? null : this.cells[it];

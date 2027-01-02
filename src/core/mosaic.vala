@@ -25,6 +25,7 @@ public class Mosaic {
 	private double low = double.MAX;
 	private double total = 0;
 	private bool spatial;
+	private bool alike = true;         // all of one shape
 
 	public Mosaic(owned GenericArray<Tile> list) {
 		this.tiles = (owned) list;
@@ -49,6 +50,7 @@ public class Mosaic {
 			t.w = double.max(t.w, t.h * 0.4);
 			this.low = double.min(this.low, t.h);
 			this.total += t.w;
+			if (t.w != this.tiles[0].w || t.h != this.tiles[0].h) this.alike = false;
 		}
 	}
 
@@ -121,8 +123,13 @@ public class Mosaic {
 		return y;
 	}
 
-	// rows of about the same width
+	// rows of about the same width, or those of a grid
 	private void share(int rows) {
+		if (this.alike) {
+			int per_row = (this.tiles.length + rows - 1) / rows;
+			for (int i = 0; i < this.tiles.length; i++) this.tiles[i].row = i / per_row;
+			return;
+		}
 		double before = 0;
 		foreach (unowned Tile t in this.tiles.data) {
 			t.row = int.min(rows - 1, (int) ((before + t.w / 2) / this.total * rows));
@@ -192,5 +199,124 @@ public class Mosaic {
 			}
 		}
 		return best;
+	}
+}
+
+// A group, which is packed as one tile: in its frame, everything is where it
+// really is
+public class GroupTile : Tile {
+	public double wide;    // `size=' of the group: what its items are placed in
+	public double high;
+	public int fx;
+	public int fy;
+	public int fw;
+	public int fh;
+
+	public GroupTile(double wide, double high) {
+		this.w = this.wide = wide;
+		this.h = this.high = high;
+	}
+
+	// once packed: the room `below' the frame is for the name
+	public void frame(int below) {
+		double s = double.min(this.cw / this.wide, (this.ch - below) / this.high);
+		this.fw = int.max((int) (this.wide * s), 1);
+		this.fh = int.max((int) (this.high * s), 1);
+		this.fx = this.x + (this.cw - this.fw) / 2;
+		this.fy = this.y + this.ch - below - this.fh;
+	}
+
+	// `t.cx' and `t.cy' are in the group. The edges are rounded, not the sizes:
+	// what touches still does
+	public void put(Tile t) {
+		double s = this.fw / this.wide;
+		int left = edge((t.cx - t.w / 2) * s, this.fw), right = edge((t.cx + t.w / 2) * s, this.fw);
+		int top = edge((t.cy - t.h / 2) * s, this.fh), bottom = edge((t.cy + t.h / 2) * s, this.fh);
+		t.x = this.fx + int.min(left, this.fw - 1);
+		t.y = this.fy + int.min(top, this.fh - 1);
+		t.cw = int.max(right - left, 1);
+		t.ch = int.max(bottom - top, 1);
+	}
+
+	private static int edge(double at, int most) { return ((int) (at + 0.5)).clamp(0, most); }
+}
+
+public class Groups {
+	public GenericArray<GroupTile> groups;
+	public GenericArray<Tile> tiles;      // `row' is the group; those of a group are from the lowest to the highest
+	public int[] entry;                   // the tile of each group to enter it at, or -1
+
+	public Groups(GenericArray<GroupTile> groups, GenericArray<Tile> tiles, int[] entry) {
+		this.groups = groups;
+		this.tiles = tiles;
+		this.entry = entry;
+	}
+
+	// As Mosaic.go(), to what is nearest on that side
+	public int go(string way, int at, int page) {
+		int i = 0, n = this.tiles.length;
+		while (i < n && this.tiles[i].at != at) i++;
+		if (i == n) return -1;
+		switch (way) {
+		case "first": return this.tiles[this.enter(0, 0)].at;
+		case "last":  return this.tiles[this.enter(this.groups.length - 1, 0)].at;
+		}
+		int to = i;
+		do {
+			int next = this.beside(to, way);
+			if (next < 0) break;
+			to = next;
+		} while (way.has_prefix("page-") && (this.tiles[to].y - this.tiles[i].y).abs() < page - this.tiles[to].ch);
+		return to == i ? -1 : this.tiles[to].at;
+	}
+
+	private int enter(int g, int nearest) {
+		if (this.entry[g] >= 0) return this.entry[g];
+		if (this.tiles[nearest].row == g) return nearest;
+		for (int i = 0; i < this.tiles.length; i++) if (this.tiles[i].row == g) return i;
+		return nearest;
+	}
+
+	private int beside(int i, string way) {
+		unowned Tile from = this.tiles[i];
+		bool across = way == "left" || way == "right";
+		int d = way == "left" || way.has_suffix("up") ? -1 : 1;
+		int best = -1;
+		double least = double.MAX;
+		for (int k = across ? i + d : 0; k >= 0 && k < this.tiles.length; k += across ? d : 1) {
+			// one right over another has no side: they follow each other
+			unowned Tile t = this.tiles[k];
+			if (!across || t.row != from.row) break;
+			if (same(t, from)) return k;
+		}
+		for (int k = 0; k < this.tiles.length; k++) {
+			unowned Tile t = this.tiles[k];
+			if (k == i || same(t, from)) continue;
+			// left and right stay in the row
+			if (across && this.groups[t.row].row != this.groups[from.row].row) continue;
+			double dx = (2 * t.x + t.cw - 2 * from.x - from.cw) / 2.0, dy = (2 * t.y + t.ch - 2 * from.y - from.ch) / 2.0;
+			double ahead = d * (across ? dx : dy), aside = (across ? dy : dx).abs();
+			// in a group: more that way than to the side, or nearly
+			if (ahead <= 0 || (t.row == from.row && ahead < aside / 2)) continue;
+			double off = across ? apart(t.y, t.ch, from.y, from.ch) : apart(t.x, t.cw, from.x, from.cw);
+			double cost = ahead + 3 * off + aside / 8;
+			if (t.row != from.row) cost += 1000000;   // all of a group before the next one
+			if (cost < least) {
+				least = cost;
+				best = k;
+			}
+		}
+		if (best >= 0) return this.tiles[best].row == from.row ? best : this.enter(this.tiles[best].row, best);
+		int n = this.groups.length;
+		return across && n > 1 ? this.enter((from.row + d + n) % n, i) : -1;
+	}
+
+	private static bool same(Tile a, Tile b) {
+		return (2 * a.x + a.cw - 2 * b.x - b.cw).abs() <= 4 && (2 * a.y + a.ch - 2 * b.y - b.ch).abs() <= 4;
+	}
+
+	// the room between two stretches
+	private static int apart(int a, int a_long, int b, int b_long) {
+		return int.max(0, int.max(a - b - b_long, b - a - a_long));
 	}
 }
