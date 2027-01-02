@@ -6,6 +6,8 @@ using Gtk;
 public class IconPic : Gtk.Widget {
 	private Gdk.Paintable? pic = null;
 	private int side = 16;
+	public bool fill = false;   // as large as the room it is given, not as its size
+	public signal void pictured(double ratio);
 
 	static construct {
 		set_css_name("image");
@@ -24,6 +26,7 @@ public class IconPic : Gtk.Widget {
 		if (p == this.pic) return;
 		this.pic = p;
 		this.queue_draw();
+		if (this.fill && p != null) this.pictured(p.get_intrinsic_aspect_ratio());
 	}
 
 	public void show_name(string name) {
@@ -41,14 +44,19 @@ public class IconPic : Gtk.Widget {
 
 	public override void measure(Gtk.Orientation o, int for_size, out int min, out int nat,
 	                             out int min_base, out int nat_base) {
-		min = nat = this.side;
+		min = nat = this.fill ? 0 : this.side;
 		min_base = nat_base = -1;
 	}
 
 	public override void snapshot(Gtk.Snapshot s) {
 		if (this.pic == null) return;
 		double w = this.side, h = this.side, ratio = this.pic.get_intrinsic_aspect_ratio();
-		if (ratio > 1) h = w / ratio;
+		if (this.fill) {
+			w = this.get_width();
+			h = this.get_height();
+			if (ratio > 0 && w > h * ratio) w = h * ratio;
+			else if (ratio > 0) h = w / ratio;
+		} else if (ratio > 1) h = w / ratio;
 		else if (ratio > 0) w = h * ratio;
 		bool dim = !this.is_sensitive();   // GTK's own way is a filter only Gtk.Image has
 		if (dim) s.push_opacity(0.4);
@@ -424,6 +432,7 @@ class IconLoader {
 	// Thumbnails, one per image file and size. Unlike theme icons they grow
 	// with every folder shown, so the oldest go first past THUMBS_MAX.
 	private const int THUMBS_MAX = 800;
+	private const int KEPT_MOST = 512;   // larger pictures are not kept: megabytes each
 	private Gee.HashMap<string, Gdk.Paintable> thumb_cache = new Gee.HashMap<string, Gdk.Paintable>();
 	private Gee.LinkedList<string> thumb_order = new Gee.LinkedList<string>();
 
@@ -505,7 +514,7 @@ class IconLoader {
 					GLib.Idle.add(() => {
 						this.job_ended();
 						var tp = paintable_for(tb, req.size);
-						this.thumb_put(tkey, tp);
+						if (req.size <= KEPT_MOST) this.thumb_put(tkey, tp);
 						var img = req.image();
 						if (img != null) this.apply(req, img, tp);
 						this.schedule();
@@ -544,7 +553,7 @@ class IconLoader {
 	}
 
 	private void finish(string key, Gdk.Paintable? pb) {
-		this.cache[key] = pb;
+		if (pb == null || int.max(pb.get_intrinsic_width(), pb.get_intrinsic_height()) <= KEPT_MOST) this.cache[key] = pb;
 		if (!this.waiting.has_key(key)) return;
 		var list = this.waiting[key];
 		this.waiting.unset(key);

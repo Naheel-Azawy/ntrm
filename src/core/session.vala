@@ -68,8 +68,9 @@ public class Session {
 		if (this.inv.setting("layout") == "") {
 			this.line(images ? ":: set layout=image" : ":: set layout=text ansi=on");
 		}
-		if (images || this.inv.setting("layout") == "grid") {
-			if (this.inv.setting("layout") == "grid") this.line(":: set files thumbs");
+		bool thumbs = this.inv.setting("layout") in new string[] { "grid", "mosaic" };
+		if (images || thumbs) {
+			if (thumbs) this.line(":: set files thumbs");
 			foreach (var p in paths) this.send_line(Lex.escape_item(p));
 		} else {
 			foreach (var p in paths) {

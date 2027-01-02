@@ -298,6 +298,9 @@ Style class; colors as #rrggbb or #rrggbbaa.
 Starts marked (with
 .BR multi=on ).
 .TP
+.BR size "=WxH, " pos =X,Y
+In a mosaic: the shape and relative size of the item, and where it really is.
+.TP
 .BR ellipsize ", " spacing ", " hover
 Bar items: cut long text; pixels between characters (0 to 64);
 .B off
@@ -439,7 +442,7 @@ hides it until new content arrives.
 .SS View settings (:: set)
 .TP
 .B layout
-list (default), grid, table, bar, text, image, term, web.
+list (default), grid, mosaic (pictures in their own shapes, as large as fits), table, bar, text, image, term, web.
 .TP
 .BR prompt ", " header ", " placeholder ", " query ", " empty
 Texts.
@@ -616,7 +619,7 @@ mouse\-8, mouse\-9.
 Actions: accept abort up down first last page\-up page\-down toggle toggle\-all
 toggle\-up toggle\-down clear\-selection search toggle\-search edit\-path
 context\-menu remove\-item sort COL sort\-reverse clear\-query preview\-up
-preview\-down toggle\-preview toggle\-side layout\-list layout\-grid
+preview\-down toggle\-preview toggle\-side layout\-list layout\-grid layout\-mosaic
 layout\-table toggle\-layout zoom\-in zoom\-out zoom\-reset popup NAME emit NAME.
 .SS Events
 An event is a header line followed by exactly N value lines:

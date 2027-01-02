@@ -95,7 +95,7 @@ Lines apply in order; rendering is coalesced per frame. When no `:: view` was gi
 
 | Key | Values | Default |
 |---|---|---|
-| `layout` | `list grid table bar text image term web` | `list` |
+| `layout` | `list grid mosaic table bar text image term web` | `list` |
 | `prompt`, `header`, `placeholder` | text | empty |
 | `query` | initial search text | empty |
 | `search` | `fuzzy exact prefix off` | `fuzzy`; `off` for `bar text image term web` |
@@ -119,7 +119,7 @@ Lines apply in order; rendering is coalesced per frame. When no `:: view` was gi
 | `run` | `off` disables `run=` in this view | `on` |
 | `stay` | `on`: accept does not close the view | `off`; `on` for `bar` |
 | `report` | comma list of optional events: `focus`, `query`, `layout`, `sort` | none |
-| `icon-size` | pixels | per layout |
+| `icon-size` | pixels; in a `mosaic` the least height of the pictures | per layout |
 | `label-width` | grid and label-at=right: longest label line, in characters | 12 in a grid |
 | `gap` | bar: pixels between items; items and the bar's ends then have no padding, items no hover color, so the writer does the spacing | 4, with padding |
 | `symbol-font` | bar: `"Family:size=N"` for characters of the Unicode Private Use Areas (icon fonts) | none |
@@ -155,7 +155,7 @@ Lines apply in order; rendering is coalesced per frame. When no `:: view` was gi
 
 Key names follow fzf: `enter esc tab ctrl-x alt-up shift-down f5 del home mouse-2 mouse-3`.
 
-Actions: `accept abort up down first last page-up page-down toggle toggle-all clear-query preview-up preview-down toggle-preview toggle-side layout-list layout-grid layout-table zoom-in zoom-out popup NAME emit NAME`.
+Actions: `accept abort up down first last page-up page-down toggle toggle-all clear-query preview-up preview-down toggle-preview toggle-side layout-list layout-grid layout-mosaic layout-table zoom-in zoom-out popup NAME emit NAME`.
 
 `emit NAME` produces an `emit` event with `name=NAME` and the marked items (or the current item) as values.
 
@@ -185,7 +185,7 @@ NAME is one word; N is always present, also when 0; everything else is a header 
 | `clip` | clipboard content | `kind=text\|files` |
 | `changed` | the path | none |
 | `focus`, `query` | the current value or query (only with `report=`) | `view` |
-| `layout` | none (only with `report=`) | `view name=list\|grid\|table` |
+| `layout` | none (only with `report=`) | `view name=list\|grid\|mosaic\|table` |
 | `sort` | marked or current item values (only with `report=`) | `view name=COLUMN[:desc]` |
 | `error` | the message | `line` |
 | `closed` | none | none |
@@ -317,6 +317,25 @@ Layout and input:
 - Files drag only by their icon or name; dragging from elsewhere selects a rectangle.
 - `FONT_SIZE="Family:size=N"` sets the font, as in gtrm. `font=` of `:: term` wins for the terminal.
 
+### Mosaic
+
+`layout=mosaic` shows each picture in its own shape, in as many rows as make them all largest. What is
+filtered out leaves its room to the rest. Only when the pictures would be lower than `icon-size` does it
+scroll. For screenshots of windows, photos, pages:
+
+    :: set layout=mosaic
+    :: item "Editor" icon=/tmp/a.png
+    :: item "Terminal" icon=/tmp/b.png
+
+Without `size` the shape is that of the picture, known once it is read; with it nothing moves while pictures
+load, and small things stay smaller than large ones. If every item has a `pos` too, they are arranged about as
+they really are, and the arrows follow that; otherwise they are in the order given:
+
+    :: item "Editor" icon=/tmp/a.png size=960x1080 pos=960,0
+    :: item "Terminal" icon=/tmp/b.png size=960x1080 pos=0,0
+
+Files work as in a grid: `:: set layout=mosaic files=on thumbs=on base=/home/me/Pictures`.
+
 ## Refreshing a list
 
 A program that shows the same place again (a file manager after opening a file, or after a
@@ -371,6 +390,8 @@ an element drawn by a terminal program) and not after `:: set run=off`.
 | `menu=NAME` | the item's own context menu | `:: item Notes menu=file` |
 | `data=V` | `{data}` in that menu's `run=` | `:: item Notes menu=file data=/tmp/n` |
 | `when=idle` / `when=search` | shown only without / only with a query | `:: item Calculator when=search` |
+| `size=WxH` | in a mosaic, the shape of the item, and its size relative to the others | `:: item Editor icon=/tmp/a.png size=1280x720` |
+| `pos=X,Y` | in a mosaic, where the item really is (top left corner) | `:: item Editor icon=/tmp/a.png size=1280x720 pos=1920,0` |
 | `at=footer` | a button pinned below the items; arrows walk into it | `:: item "All apps" at=footer run="ntrm menu apps"` |
 | `at=footer menu=NAME` | a button and an arrow that opens the menu | `:: item Lock at=footer menu=power run=lock` |
 | `show=VIEW` | activating the item puts that view where this one is (instead of `run=`) | `:: item "All apps" at=footer show=all` |

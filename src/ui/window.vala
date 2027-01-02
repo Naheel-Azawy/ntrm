@@ -186,7 +186,7 @@ class Frame : Gtk.Window, Host {
 			if (this.term != null) {
 				w = 0;       // VTE asks for 80x24 cells
 				h = 0;
-			} else if (lay == "grid" || lay == "image") {
+			} else if (lay == "grid" || lay == "mosaic" || lay == "image") {
 				w = 720; h = 480;
 			} else if (lay == "bar") {
 				w = mon.width; h = 24;

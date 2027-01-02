@@ -88,6 +88,90 @@ void test_scores() {
 	check(Match.score("abc", "abd", "fuzzy", false) == -1, "score: none");
 }
 
+Mosaic tiles_of(double[] ratios) {
+	var list = new GenericArray<Tile>();
+	foreach (double r in ratios) {
+		var t = new Tile();
+		t.at = list.length;
+		t.ratio = r;
+		list.add(t);
+	}
+	return new Mosaic(list);
+}
+
+string seen_in(Mosaic m) {
+	var b = new StringBuilder();
+	for (int i = 0; i < m.tiles.length; i++)
+		b.append((i == 0 ? "" : m.tiles[i].row == m.tiles[i - 1].row ? " " : "/") + m.tiles[i].at.to_string());
+	return b.str;
+}
+
+// inside the room, and none over another
+bool sound(Mosaic m, int width, int height) {
+	for (int i = 0; i < m.tiles.length; i++) {
+		unowned Tile a = m.tiles[i];
+		if (a.x < 0 || a.y < 0 || a.cw < 1 || a.ch < 1 || a.x + a.cw > width || a.y + a.ch > height) return false;
+		for (int k = 0; k < i; k++) {
+			unowned Tile b = m.tiles[k];
+			if (a.x < b.x + b.cw && b.x < a.x + a.cw && a.y < b.y + b.ch && b.y < a.y + a.ch) return false;
+		}
+	}
+	return true;
+}
+
+void test_mosaic() {
+	int a, b;
+	check(Mosaic.pair("1280x720", "x", 1, out a, out b) && a == 1280 && b == 720, "a size");
+	check(Mosaic.pair("-1920,0", ",", -Mosaic.MOST, out a, out b) && a == -1920 && b == 0, "a position");
+	foreach (var bad in new string[] { "", "x", "0x5", "5x-1", "5", "5x5x5", "5x5k", "99999999999x5", "200000x5" })
+		check(!Mosaic.pair(bad, "x", 1, out a, out b) && a == 0 && b == 0, "no size: " + bad);
+
+	var m = tiles_of({ 1.6, 1.6, 1.6, 1.6 });
+	m.pack(1600, 1000, 10, 30, 10, 100);
+	check(seen_in(m) == "0 1/2 3", "four alike are two by two");
+	check(m.go("down", 1, 0) == 3 && m.go("up", 1, 0) == -1 && m.go("left", 0, 0) == 3 && m.go("last", 0, 0) == 3, "ways from an item");
+	m.pack(3000, 400, 10, 30, 10, 100);
+	check(seen_in(m) == "0 1 2 3", "a wide room has one row");
+	check(tiles_of({}).pack(100, 100, 10, 30, 10, 100) == 0, "nothing");
+
+	// what is too much for the room goes on below it
+	double[] many = {};
+	for (int i = 0; i < 200; i++) many += 0.5 + i % 5;
+	m = tiles_of(many);
+	int high = m.pack(800, 600, 10, 30, 10, 100);
+	check(high > 600 && sound(m, 800, high) && high == m.pack(800, 0, 10, 30, 10, 100), "scrolled");
+	int page = m.go("page-down", 0, 600);
+	check(page > 0 && m.go("page-up", page, 600) >= 0, "a page");
+
+	// where windows are is where their pictures are
+	int[,] at = { { 960, 0, 960, 540 }, { 0, 0, 960, 540 }, { 960, 540, 960, 540 }, { 0, 540, 960, 540 } };
+	var list = new GenericArray<Tile>();
+	for (int i = 0; i < 4; i++) {
+		var t = new Tile();
+		t.at = i;
+		t.w = at[i, 2];
+		t.h = at[i, 3];
+		t.placed = true;
+		t.cx = at[i, 0] + t.w / 2;
+		t.cy = at[i, 1] + t.h / 2;
+		list.add(t);
+	}
+	m = new Mosaic(list);
+	m.pack(1920, 1080, 10, 30, 10, 100);
+	check(seen_in(m) == "1 0/3 2", "placed as they are");
+
+	var rnd = new Rand.with_seed(3);
+	bool ok = true;
+	for (int i = 0; i < 2000 && ok; i++) {
+		double[] r = {};
+		for (int k = rnd.int_range(1, 30); k > 0; k--) r += rnd.next_int() % 2 == 0 ? rnd.double_range(0.001, 1) : rnd.double_range(1, 1000);
+		m = tiles_of(r);
+		int w = rnd.int_range(200, 3000), h = rnd.int_range(1, 2000);
+		ok = sound(m, w, int.max(h, m.pack(w, h, 10, 30, 10, 100)));
+	}
+	check(ok, "any shapes fit any room");
+}
+
 int main() {
 	test_spans();
 	test_scores();
@@ -227,6 +311,8 @@ int main() {
 	} catch (FileError e) {
 		check(false, "temporary directory");
 	}
+
+	test_mosaic();
 
 	print("%s: %d failure(s)\n", fails == 0 ? "ok  unit" : "FAIL unit", fails);
 	return fails == 0 ? 0 : 1;

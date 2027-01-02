@@ -21,6 +21,12 @@ public class Item : Object {
 	public bool    ellipsize = false; // bar: gives up room first
 	public int     spacing = 0;       // bar: pixels between characters
 	public bool    hover = true;      // bar: lights up under the pointer
+	public int     width   = 0;       // mosaic: its shape, 0: that of its picture
+	public int     height  = 0;
+	public double  ratio   = 0;       // found from the picture
+	public bool    placed  = false;   // mosaic: x, y is where it really is
+	public int     x       = 0;
+	public int     y       = 0;
 	public string  show = "";         // accept puts that view in this one's place
 	public string[]? fields = null;
 	public int     score   = 0;
@@ -33,7 +39,8 @@ public class Item : Object {
 	public string signature() {
 		return string.joinv("\x1f", { this.text, this.id, this.value ?? "\x1e", this.icon, this.sub,
 			this.tip, this.run, this.confirm, this.menu, this.data, this.when, this.section.to_string(),
-			this.at, this.klass, this.fg, this.bg, this.ellipsize ? "e" : "", this.marked ? "m" : "", this.spacing.to_string(), this.hover ? "" : "s", this.show });
+			this.at, this.klass, this.fg, this.bg, this.ellipsize ? "e" : "", this.marked ? "m" : "", this.spacing.to_string(), this.hover ? "" : "s", this.show,
+			"%d %d %d %d %d".printf(this.width, this.height, this.placed ? 1 : 0, this.x, this.y) });
 	}
 
 	// was the file read, and has it changed since?

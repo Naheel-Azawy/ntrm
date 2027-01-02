@@ -426,6 +426,22 @@ TP=$!
 win; sleep 0.5; key s; key d; key c; key Return; sleep 0.7; key s; key d; key c; key Down; key Up; key Return; waitfile rank.out
 check pick-rank "/dev/sdc1|/dev/sdc1" "$(cat rank.out 2>/dev/null)"
 
+# a mosaic: the arrows go by where the items are, not by their order
+mosaic() {
+	{ { printf '%s\n' ":: set layout=mosaic" ":: item c size=960x540 pos=960,0" ":: item a size=960x540 pos=0,0" \
+		":: item d size=960x540 pos=960,540" ":: item b size=960x540 pos=0,540" ":: item bad size=9x at=toolbar"; sleep 4; } |
+		timeout 15 ntrm script --window >mosaic.out 2>mosaic.err; } &
+	TP=$!
+	win; sleep 0.5
+	for k; do key "$k"; sleep 0.1; done
+	key Return; wait $TP
+	tail -n 1 mosaic.out
+}
+check mosaic-down d "$(mosaic Down)"
+check mosaic-left b "$(mosaic Down Left)"
+check mosaic-home a "$(mosaic Down Home)"
+check mosaic-bad-size "bad size" "$(sed -n 2p mosaic.out)"
+
 # colors of its own reach all of a window; what matches is tinted, and only that
 if [ -z "$WL" ] && command -v xwd >/dev/null && command -v python3 >/dev/null; then
 	cat >px.py <<'S'

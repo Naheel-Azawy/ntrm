@@ -336,6 +336,7 @@ class View : Gtk.Box {
 		int z = int.parse(this.remembered["zoom-" + this.layout_name()] ?? "0");
 		int s = z > 0 ? z : int.parse(this.get_str("icon-size", "0"));
 		if (s > 0) return s.clamp(8, 512);
+		if (this.layout_name() == "mosaic") return 128;
 		return this.layout_name() == "grid" ? (this.is_files() ? 64 : 48) : this.layout_name() == "bar" ? 18 : 20;
 	}
 
@@ -614,7 +615,7 @@ class View : Gtk.Box {
 		string lay = this.layout_name();
 		if (this.rebuild) this.make_layout();
 
-		this.searching = this.get_str("search", lay == "list" || lay == "grid" || lay == "table" ? "fuzzy" : "off") != "off";
+		this.searching = this.get_str("search", lay == "list" || lay == "grid" || lay == "mosaic" || lay == "table" ? "fuzzy" : "off") != "off";
 		bool paths = this.get_str("path") != "";
 		bool search_shown = paths ? this.search_open || this.editing_path || this.entry.text != "" : this.searching;
 		bool take = search_shown && !this.entry.visible && this.dialog == null && this.get_root() != null &&
@@ -1069,7 +1070,7 @@ class View : Gtk.Box {
 		// a list runs to the edge of the view unless a status line is below it
 		string lay = this.layout_name();
 		if (lay != "bar") this.remove_css_class("bare");
-		if (!this.status.visible && (lay == "list" || lay == "grid" || lay == "table") && this.get_str("label-at") != "right")
+		if (!this.status.visible && (lay == "list" || lay == "grid" || lay == "mosaic" || lay == "table") && this.get_str("label-at") != "right")
 			this.add_css_class("flush-end");
 		else this.remove_css_class("flush-end");
 		if (!this.status.visible) return;
@@ -1810,6 +1811,19 @@ class View : Gtk.Box {
 		if (this.layout != null) this.layout.scroll(p);
 	}
 
+	// in a layout that knows itself what is beside what
+	private bool went(string way) {
+		if (this.layout == null || this.foot_at >= 0 || this.store.n_items == 0) return false;
+		int to = this.layout.go(way, (int) this.sel.selected);
+		if (to == -2) return false;
+		if (to >= 0) {
+			this.sel.selected = to;
+			this.layout.scroll(to);
+		} else if (way == "down" && this.foot_cells.length > 0) this.enter_footer(0);
+		else if (way == "up" && this.nav) this.set_nav(false);
+		return true;
+	}
+
 	public void action(string act, string key) {
 		var a = act.split(" ", 2);
 		string arg = a.length > 1 ? a[1] : "";
@@ -1822,15 +1836,15 @@ class View : Gtk.Box {
 				this.screen.switch_view(this, this.get_str("back"));
 			else this.screen.abort(this);
 			break;
-		case "up": this.move(-per_row); break;
-		case "down": this.move(per_row); break;
-		case "first": this.move(-(int) this.store.n_items); break;
-		case "last": this.move((int) this.store.n_items); break;
-		case "page-up": this.move(-page); break;
-		case "page-down": this.move(page); break;
+		case "up": case "down": case "first": case "last": case "page-up": case "page-down":
+			if (this.went(a[0])) break;
+			int all = (int) this.store.n_items;
+			int by = a[0].has_prefix("page-") ? page : a[0] == "first" || a[0] == "last" ? all : per_row;
+			this.move(a[0] == "first" || a[0].has_suffix("up") ? -by : by);
+			break;
 		case "toggle":
 			this.toggle();
-			this.move(1);
+			if (!this.went("right")) this.move(1);
 			break;
 		case "toggle-all": case "select-all":
 			if (!this.get_on("multi")) break;
@@ -1895,7 +1909,7 @@ class View : Gtk.Box {
 			this.remember("side", this.side_hidden ? "off" : "on");
 			this.show_side();
 			break;
-		case "layout-list": case "layout-grid": case "layout-table":
+		case "layout-list": case "layout-grid": case "layout-mosaic": case "layout-table":
 			this.set_layout(a[0].substring(7));
 			break;
 		case "toggle-layout":
@@ -2005,8 +2019,8 @@ class View : Gtk.Box {
 		               key == "del" && this.entry_wants_delete() ||
 		               key == "ctrl-a" || key == "ctrl-v" ||
 		               (key == "ctrl-c" || key == "ctrl-x") && this.entry_has_selection())) return false;
-		if (this.layout_name() == "grid" && !typing && (key == "left" || key == "right")) {
-			this.move(key == "left" ? -1 : 1);
+		if ((this.layout_name() == "grid" || this.layout_name() == "mosaic") && !typing && (key == "left" || key == "right")) {
+			if (!this.went(key)) this.move(key == "left" ? -1 : 1);
 			return true;
 		}
 		if (this.layout_name() == "image" && (key == "left" || key == "right")) {

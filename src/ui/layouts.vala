@@ -7,6 +7,7 @@ class Layout : Object {
 	public static Layout create(View v) {
 		switch (v.layout_name()) {
 		case "grid":  return new ListLayout(v, true);
+		case "mosaic": return new MosaicLayout(v);
 		case "table": return new TableLayout(v);
 		case "bar":   return new BarLayout(v);
 		case "text":  return new TextLayout(v);
@@ -31,6 +32,10 @@ class Layout : Object {
 	public virtual bool zoom(int d) { return false; }
 	public virtual Gtk.Widget? cursor_widget() { return null; }
 
+	// Where a layout without even rows goes from an item: see Mosaic.go().
+	// -2: the order of the list and columns() tell
+	public virtual int go(string way, int pos) { return -2; }
+
 	// icons of the rows on screen are loaded first
 	protected void icons_first(Gtk.ScrolledWindow sw) {
 		this.view.screen.icons.reprioritize(sw);
@@ -45,6 +50,8 @@ class RowBox : Gtk.Box {
 	public Gtk.Label? sub = null;
 	public Item? item = null;
 	public bool handle = false;   // its icon and name drag
+	public unowned Gtk.ListItem? li = null;   // of a list of GTK
+	public uint at = 0;           // else: its place in the list
 	public signal void beside(double x, double y);   // a right click next to it, in its cell
 	private string text = "";
 	private bool ansi = false;
@@ -53,6 +60,8 @@ class RowBox : Gtk.Box {
 	private bool searched = false;
 	private Pango.AttrList? look = null;   // the colors of its text
 	private unowned View? view = null;   // whose query it is matched with
+
+	public uint position() { return this.li != null ? this.li.position : this.at; }
 
 	// (owned: it may be this.text itself, which the assignment would free)
 	public void say(owned string text, bool ansi, bool selected) {
@@ -129,7 +138,8 @@ class Rows : Object {
 		this.view = v;
 	}
 
-	public void attach(RowBox row, Gtk.ListItem li) {
+	public void attach(RowBox row, Gtk.ListItem? li = null) {
+		row.li = li;
 		var click = new Gtk.GestureClick();
 		var with_key = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK;
 		Gdk.ModifierType late = 0;
@@ -147,25 +157,25 @@ class Rows : Object {
 					late = state & with_key;
 					return;
 				}
-				this.mark(row, li, state);
+				this.mark(row, state);
 				click.set_state(Gtk.EventSequenceState.CLAIMED);
 			} else if (b == 1) {
 				if (multi && row.item != null && !row.item.marked) this.view.clear_marks();
 			} else if (b == 2 || b == 3) {
-				if (this.other_button(row, li, b, x, y)) click.set_state(Gtk.EventSequenceState.CLAIMED);
+				if (this.other_button(row, b, x, y)) click.set_state(Gtk.EventSequenceState.CLAIMED);
 			}
 		});
 		row.add_controller(click);
-		li.notify["selected"].connect(() => row.picked(li.selected));
-		add_long_press(row, (x, y) => this.other_button(row, li, 3, x, y));
-		row.beside.connect((x, y) => this.other_button(row, li, 3, x, y));
+		if (li != null) li.notify["selected"].connect(() => row.picked(li.selected));
+		add_long_press(row, (x, y) => this.other_button(row, 3, x, y));
+		row.beside.connect((x, y) => this.other_button(row, 3, x, y));
 		double down_x = 0, down_y = 0;
 		click.pressed.connect((n, x, y) => { down_x = x; down_y = y; });
 		click.released.connect((n, x, y) => {
 			if (late != 0) {
 				// the list would take the same click for itself
 				click.set_state(Gtk.EventSequenceState.CLAIMED);
-				if (row.contains(x, y)) this.mark(row, li, late);
+				if (row.contains(x, y)) this.mark(row, late);
 				late = 0;
 				return;
 			}
@@ -174,7 +184,7 @@ class Rows : Object {
 			     (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)) != 0) return;
 			// a release elsewhere is a change of mind
 			if (!row.contains(x, y) || Math.fabs(x - down_x) > 16 || Math.fabs(y - down_y) > 16) return;
-			this.view.sel.selected = li.position;
+			this.view.sel.selected = row.position();
 			this.view.accept("mouse-1");
 		});
 
@@ -204,10 +214,10 @@ class Rows : Object {
 	}
 
 	// a click with Ctrl or Shift
-	private void mark(RowBox row, Gtk.ListItem li, Gdk.ModifierType state) {
+	private void mark(RowBox row, Gdk.ModifierType state) {
 		if (row.item == null) return;
 		if ((state & Gdk.ModifierType.CONTROL_MASK) == 0) {
-			this.view.mark_range(li.position);
+			this.view.mark_range(row.position());
 			return;
 		}
 		// the item under the cursor is part of what is selected
@@ -216,15 +226,15 @@ class Rows : Object {
 		foreach (unowned Item it in this.view.items.data) if (it.marked) any = true;
 		if (!any && cur != null && cur != row.item) cur.marked = true;
 		this.view.toggle(row.item);
-		this.view.sel.selected = li.position;
+		this.view.sel.selected = row.position();
 	}
 
 	// the middle or right button on a row (or a long press): a binding, else
 	// its menu. True if either took it
-	private bool other_button(RowBox row, Gtk.ListItem li, uint b, double x, double y) {
+	private bool other_button(RowBox row, uint b, double x, double y) {
 		if (row.item == null) return false;
 		if (!row.item.marked) this.view.clear_marks();
-		this.view.sel.selected = li.position;
+		this.view.sel.selected = row.position();
 		if (this.view.press("mouse-%u".printf(b))) return true;
 		string menu = b == 3 ? this.view.menu_for(row.item) : "";
 		if (menu == "") return false;
@@ -235,7 +245,7 @@ class Rows : Object {
 	// menus and launchers act on one click, files and multiple choice on two
 	public bool one_click() {
 		string lay = this.view.layout_name();
-		return (lay == "list" || lay == "grid") && !this.view.is_files() && !this.view.get_on("multi");
+		return (lay == "list" || lay == "grid" || lay == "mosaic") && !this.view.is_files() && !this.view.get_on("multi");
 	}
 
 	private void drag_source(RowBox row) {
@@ -281,16 +291,20 @@ class Rows : Object {
 			row.sub.visible = it.sub != "";
 			row.sub.label = printable(it.sub);
 		}
-		if (row.img != null) {
-			int size = this.view.icon_size();
-			uint gen = IconLoader.bump_gen(row.img);
+		// (one that fills its room asks when it knows how much that is)
+		if (row.img != null && !row.img.fill) {
 			row.img.clear();
-			row.img.pixel_size = size;
-			var icons = this.view.screen.icons;
-			if (it.icon != "") icons.request(row.img, it.icon, size, false, gen);
-			else if (this.view.is_files()) icons.request_file(row.img, this.view.full_path(it), size, gen,
-				this.view.get_on("thumbs") && this.view.screen.host.can_run());
+			this.load_icon(row, it, this.view.icon_size());
 		}
+	}
+
+	public void load_icon(RowBox row, Item it, int size) {
+		uint gen = IconLoader.bump_gen(row.img);
+		row.img.pixel_size = size;
+		var icons = this.view.screen.icons;
+		if (it.icon != "") icons.request(row.img, it.icon, size, false, gen);
+		else if (this.view.is_files()) icons.request_file(row.img, this.view.full_path(it), size, gen,
+			this.view.get_on("thumbs") && this.view.screen.host.can_run());
 	}
 
 	public void unbind(RowBox row) {

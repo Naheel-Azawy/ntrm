@@ -465,6 +465,8 @@ class Stage : Gtk.Box {
 		it.spacing = int.parse(c.get("spacing")).clamp(0, 64);
 		it.hover = c.get("hover") != "off";
 		it.show = c.get("show");
+		if (c.has("size") && !Mosaic.pair(c.get("size"), "x", 1, out it.width, out it.height)) this.report_error("bad size");
+		if (c.has("pos") && !(it.placed = Mosaic.pair(c.get("pos"), ",", -Mosaic.MOST, out it.x, out it.y))) this.report_error("bad pos");
 		it.fg = c.get("fg");
 		it.bg = c.get("bg");
 		it.marked = c.has("mark") || (c.args.length > 1 && c.arg(1) == "mark");

@@ -90,6 +90,7 @@ mode=$(printf 'fast\nsafe\nthorough\n' | ntrm menu --prompt=Mode) || exit 1
 python3 plot.py && ntrm show plot.png      # the plot stays in the scrollback
 ntrm show --modal ~/Pictures/*.jpg         # viewer: arrows, zoom, Esc closes
 ntrm show --layout=grid ~/Pictures/*.jpg   # thumbnails; Enter prints the path
+ntrm show --layout=mosaic ~/Pictures/*.jpg # the same, each in its own shape and as large as fits
 ntrm show README.md                        # text view with search
 ```
 
