@@ -207,6 +207,34 @@ class Frame : Gtk.Window, Host {
 
 	// Windows are solid unless told otherwise; a theme may let floating ones
 	// (not terminals, docked and tiled windows and bars) show what is behind
+	// `picture=PATH' covers the window under everything else, tinted with the
+	// background of the theme for the text to be read
+	private Gdk.Texture? picture = null;
+
+	private void load_picture() {
+		string path = this.get_key("picture");
+		if (!path.has_prefix("/")) return;
+		this.picture = Images.plain(path, 64 * 1024 * 1024);
+		if (this.picture == null) {
+			var pb = Images.decode(path, 2048, false, 64 * 1024 * 1024);
+			if (pb != null) this.picture = texture_from_pixbuf(pb);
+		}
+		if (this.picture != null) this.add_css_class("pictured");
+	}
+
+	public override void snapshot(Gtk.Snapshot s) {
+		if (this.picture != null) {
+			float w = this.get_width(), h = this.get_height();
+			double k = double.max(w / this.picture.width, h / this.picture.height);
+			float pw = (float) (this.picture.width * k), ph = (float) (this.picture.height * k);
+			s.append_texture(this.picture, { { (w - pw) / 2, (h - ph) / 2 }, { pw, ph } });
+			var tint = Theme.now().bg;
+			tint.alpha = 0.3f;
+			s.append_color(tint, { { 0, 0 }, { w, h } });
+		}
+		base.snapshot(s);
+	}
+
 	private void set_surface() {
 		string want = this.get_key("solid");
 		var v = this.screen == null ? null : this.screen.shown_view();
@@ -223,6 +251,7 @@ class Frame : Gtk.Window, Host {
 		if (this.shown || this.quitting) return;
 		this.shown = true;
 		this.set_surface();
+		this.load_picture();
 		this.set_corners();
 		var mon = X11.monitor(this.get_key("monitor"));
 		int w, h;
@@ -463,6 +492,7 @@ class Frame : Gtk.Window, Host {
 			return;
 		}
 		var v = this.screen.shown_view();
+		if (v != null && v.leaving) return;
 		if (v != null) {
 			var e = new Event("abort").key("view", v.view_name);
 			this.send_event(e);
@@ -627,6 +657,7 @@ class Frame : Gtk.Window, Host {
 		if (sb != "") css.append(rows.str + " { background-color: " + sb + "; border-color: " + sb + "; }\n" +
 			// still only one cursor: the pane or footer with the keyboard
 			"window.ntrm .ntview.pane:not(:focus-within) .itemview > :selected, " +
+			"window.ntrm .ntview.pane:not(:focus-within) .foot.current, " +
 			"window.ntrm .ntview.pane.in-footer .itemview > :selected, " +
 			"window.ntrm .in-footer .itemview > :selected { background: none; border-color: transparent; }\n");
 		if (sf != "") css.append(inside.str + " { color: " + sf + "; }\n");

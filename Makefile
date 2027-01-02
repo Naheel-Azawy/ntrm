@@ -1,5 +1,5 @@
 # ntrm: `ntrm' is the small front end (GLib only), `ntrm-ui' the windows and
-# terminals. make [WEB=0] [LAYER_SHELL=0] [DEBUG=1] [ASAN=1]
+# terminals. make [WEB=0] [GPU=1] [LAYER_SHELL=0] [DEBUG=1] [ASAN=1]
 
 PREFIX  ?= /usr/local
 # where Emacs looks for libraries installed for everyone
@@ -43,6 +43,12 @@ UI       = $(wildcard src/ui/*.vala) src/ui/xc.c src/ui/compat.c src/ui/arabic.c
 UIPKG    = --pkg linux --pkg gtk4 --pkg gtk4-x11 --pkg x11 --pkg gee-0.8 \
            --pkg vte-2.91-gtk4 --pkg gmodule-2.0 --pkg gio-unix-2.0 -X -lm -X -lX11 \
            $(shell pkg-config --cflags --libs pangofc pangocairo fontconfig libpng | sed 's/[^ ][^ ]*/-X &/g')
+
+# windows are drawn by the CPU, which takes less memory; GPU=1 leaves it to GTK
+GPU     ?= 0
+ifneq ($(filter-out 0,$(GPU)),)
+UIPKG   += -D GPU
+endif
 
 # Wayland placement and docking: built in when gtk4-layer-shell is installed
 LAYER_SHELL ?= $(shell pkg-config --exists gtk4-layer-shell-0 && echo 1)

@@ -69,7 +69,7 @@ The writer chooses the sentinel; the shell library chooses a random one. Quoted,
 | `:: set key=value...` | view settings (5.4) |
 | `:: view NAME [key=value...]` | create view NAME, empty and hidden, and direct the following lines to it |
 | `:: show NAME [at=left\|right\|up\|down] [size=N%]` | display view NAME in place of the current one, or with `at=` beside it in a split |
-| `:: group NAME size=WxH [text=T] [cursor=VALUE]` | a group of a mosaic, before its items; `clear` removes it |
+| `:: group NAME size=WxH [text=T] [cursor=VALUE] [pos=X,Y] [open=on]` | a group of a mosaic, before its items; `clear` removes it |
 | `:: hide NAME` | remove a view from a split |
 | `:: bind KEY ACTION [ARG]` | key binding (5.6); `:: unbind KEY` removes one |
 | `:: menu NAME <<SENT` | define a popup menu; each line is an entry |
@@ -101,7 +101,7 @@ Lines apply in order; rendering is coalesced per frame. When no `:: view` was gi
 | `query` | initial search text | empty |
 | `search` | `fuzzy exact prefix off` | `fuzzy`; `off` for `bar text image term web` |
 | `highlight` | on/off: tint what the query matched in each item | on |
-| `multi` | `on off` | `off` |
+| `multi` | `on off`. Without it, and but for files, one click accepts and the pointer moves the cursor: hence `report=focus` follows it too | `off` |
 | `cursor` | index, or `id:ID` | 0 |
 | `sort` | `none`, `text`, or a column name, optional `:desc` | `none` |
 | `fields` | `tab` or one character: lines are split into fields | off |
@@ -146,6 +146,7 @@ Lines apply in order; rendering is coalesced per frame. When no `:: view` was gi
 | `css` | a CSS file, or CSS text, laid over the style sheets (`--css`) | ignored |
 | `nb`, `nf`, `sb`, `sf` | normal and selected background and foreground colors, any CSS color, over `css` (`--sb=#ffc107`, or `-sb` as in dmenu) | ignored |
 | `on-eof` | `close`: close when the writer's input ends. By default the window stays | ignored |
+| `picture` | image file shown behind everything, as large as covers the window, tinted with the background of the theme | ignored |
 | `solid` | `on` or `off` (`--transparent`). Without it windows are solid, unless the theme lets floating ones show what is behind (nthm does) | ignored: always solid |
 | `clip` | ignored | `ABOVE,ROWS`: the element is a part of a picture ROWS rows tall, starting ABOVE rows down; `size` is the part. For a picture at the edge of a program's own window |
 | `mode` | ignored | `float` (default, below the cursor) or `replace` (covers the terminal until closed) |
@@ -341,12 +342,18 @@ grid. They come before their items; what comes later is over what came before, a
 over all of its group:
 
     :: set layout=mosaic cursor=value:b
-    :: group 1 size=1920x1080 text="1" cursor=a
+    :: group 1 size=1920x1080 text="1" cursor=a pos=0,0 open=on
     :: item "Editor" value=a group=1 size=960x1080 pos=0,0 icon=/tmp/a.png
     :: item "Terminal" value=b group=1 size=960x1080 pos=960,0 icon=/tmp/b.png
 
-`cursor=` of a group is the value of the item that the arrows enter it at, and that a click beside its items
-opens. The name of the item under the cursor is shown after that of its group. Items in no group are not shown.
+The arrows go to what is on that side, in the group and then in the next one. `cursor=` of a group is the value
+of the item that stands for it: a click beside its items opens that one, and Home and End go to those of the
+first and last group. The name of the item under the cursor is shown after that of its group. Items in no group are not shown.
+With `pos=X,Y` a group belongs at that place of the window, in its own size. The one with `open=on` is there when
+the view opens, which then zooms out from it: what was on the screen before seems to shrink into the view.
+Accepting an item zooms into its group, and aborting into the open one; the event is sent before, and the view
+closes after. Neither happens without a `pos`, or with animations off. Pictures that
+are BMP files of 32 bits, not compressed and from the top down, are there from the first frame.
 
 Files work as in a grid: `:: set layout=mosaic files=on thumbs=on base=/home/me/Pictures`.
 

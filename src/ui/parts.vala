@@ -339,11 +339,17 @@ class Dialog : Gtk.Box {
 				values += this.view.value_of(it);
 			}
 		}
+		// what is under the pointer is what is chosen, unless what is typed counts too
+		bool one = !on(c, "free") && c.get("free") != "typed";
 		for (int i = 0; i < texts.length; i++) {
 			var l = label(printable(texts[i]));
 			l.ellipsize = Pango.EllipsizeMode.MIDDLE;
-			this.choices.append(new Choice(values[i], i, l));
+			var row = new Choice(values[i], i, l);
+			unowned Choice at = row;
+			if (one) Tips.on_move(row, () => this.choices.select_row(at));
+			this.choices.append(row);
 		}
+		if (one) this.choices.add_css_class("single");
 		this.choices.row_activated.connect(() => this.done(true));
 		if (this.kind == "pick") {
 			this.typed_first = c.get("free") == "typed";

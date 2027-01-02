@@ -254,6 +254,12 @@ class Stage : Gtk.Box {
 		else this.visible_views[0].focus_view();
 	}
 
+	// Close what has shown its end: what is around it is not to be seen without it
+	public void left(View v) {
+		if (this.visible_views.length == 1 && this.visible_views[0] == v) this.host.host_close();
+		else this.close_view(v);
+	}
+
 	public void close_all() {
 		foreach (unowned View v in this.visible_views.data) {
 			this.detach(v);
@@ -276,6 +282,7 @@ class Stage : Gtk.Box {
 			this.host.dismissed();
 			return;
 		}
+		if (view.leaving) return;
 		bool stay = view.stays();
 		this.emit_event(new Event("abort").key("view", view.view_name));
 		if (view.get_str("closes") == "window") {
@@ -283,6 +290,7 @@ class Stage : Gtk.Box {
 			return;
 		}
 		if (stay) this.emit_event(new Event("closed"));
+		if (!stay && view.leave(null)) return;
 		this.close_view(view);
 		if (stay) this.host.dismissed();
 	}
@@ -305,6 +313,8 @@ class Stage : Gtk.Box {
 				this.report_error("a group needs a name and a size");
 				break;
 			}
+			if (c.has("pos") && !(g.placed = Mosaic.pair(c.get("pos"), ",", -Mosaic.MOST, out g.x, out g.y))) this.report_error("bad pos");
+			g.open = g.placed && c.get("open") == "on";
 			this.cur().add_group(g);
 			break;
 		}

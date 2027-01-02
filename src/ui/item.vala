@@ -7,6 +7,10 @@ public class Group : Object {
 	public string cursor;   // the value of the item it is entered at
 	public int width;
 	public int height;
+	public bool placed = false;   // at x, y of the window once it is zoomed into
+	public bool open = false;     // it is there now: to be zoomed out from
+	public int x;
+	public int y;
 }
 
 public class Item : Object {

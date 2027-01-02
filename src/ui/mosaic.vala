@@ -11,6 +11,42 @@ class MosaicCell : Gtk.Box {
 	}
 }
 
+// What has its own place in a group. Not styled as an item of a list: a theme
+// may leave room around those
+class PlacedCell : MosaicCell {
+	private const float LINE = 4;
+	private const float ROUND = 10;   // outside; what is in it has square corners, which the line covers
+	public double shown = 1;   // of how it is marked, while zooming
+	public bool single = true;   // the pointer moves the cursor: no mark of its own
+
+	static construct {
+		set_css_name("placed");
+	}
+
+	public override void state_flags_changed(Gtk.StateFlags was) {
+		base.state_flags_changed(was);
+		this.queue_draw();
+	}
+
+	// the one under the cursor is lit, the one under the pointer less so
+	public override void snapshot(Gtk.Snapshot s) {
+		base.snapshot(s);
+		var state = this.get_state_flags();
+		bool on = (state & Gtk.StateFlags.SELECTED) != 0, near = !this.single && (state & Gtk.StateFlags.PRELIGHT) != 0;
+		float w = this.get_width(), h = this.get_height(), out_by = on ? LINE : 0;
+		float shown = (float) this.shown;
+		s.append_color({ 0, 0, 0, shown * (on ? 0f : near ? 0.15f : 0.4f) }, { { 0, 0 }, { w, h } });
+		if (!on && !near) return;
+		s.append_color({ 1, 1, 1, shown * (on ? 0.1f : 0.05f) }, { { 0, 0 }, { w, h } });
+		var line = Theme.now().mark;
+		line.alpha = shown * (on ? 1f : 0.6f);
+		float wide = on ? LINE : LINE / 2;
+		Gsk.RoundedRect edge = {};
+		edge.init_from_rect({ { -out_by, -out_by }, { w + 2 * out_by, h + 2 * out_by } }, on ? ROUND : 0);
+		s.append_border(edge, { wide, wide, wide, wide }, { line, line, line, line });
+	}
+}
+
 // The backdrop and the name of a group
 class GroupCell : Gtk.Box {
 	public Gtk.Box frame = new Gtk.Box(Gtk.Orientation.VERTICAL, 0);
@@ -51,6 +87,15 @@ class MosaicBox : Gtk.Widget {
 	private Groups? inside = null;   // the items at their places, if there are groups
 	private GenericArray<Group> shown = new GenericArray<Group>();   // that have items
 	private GenericArray<GroupCell> group_cells = new GenericArray<GroupCell>();
+	private const double ZOOM_OUT = 200 * 1000;   // how long it takes
+	private const double ZOOM_IN = 150 * 1000;
+	private const int64 FRAME = 32 * 1000;    // the most of it in one frame, however late that is
+	private bool zoomed = false;     // out, which is done once
+	private double zoom = 1;         // how far it got
+	private double zoom_in = -1;     // what there is to zoom in: less if it was still going out
+	private int zoom_group = -1;     // from, or into, which of `shown'
+	private Graphene.Rect zoom_to = {};   // where that was last put: measuring packs too
+	private int64 zoom_last = 0;
 
 	static construct {
 		set_css_name("gridview");
@@ -81,8 +126,18 @@ class MosaicBox : Gtk.Widget {
 		this.queue_resize();
 	}
 
-	private MosaicCell make() {
-		var cell = new MosaicCell();
+	private void drop_cells() {
+		this.cells.foreach((it, cell) => {
+			this.rows.unbind(cell.row);
+			cell.unparent();
+		});
+		this.cells.remove_all();
+		foreach (unowned MosaicCell cell in this.spare.data) cell.unparent();
+		this.spare.length = 0;
+	}
+
+	private MosaicCell make(bool placed = false) {
+		var cell = placed ? new PlacedCell() : new MosaicCell();
 		var row = cell.row;
 		row.handle = true;
 		row.orientation = Gtk.Orientation.VERTICAL;
@@ -126,9 +181,11 @@ class MosaicBox : Gtk.Widget {
 	private void refresh() {
 		this.stale = false;
 		this.packed = "";
+		bool grouped = this.view.group_list.length > 0;
+		if (grouped != (this.inside != null)) this.drop_cells();   // of the other kind
 		this.inside = null;
 		this.shown.length = 0;
-		if (this.view.group_list.length > 0) {
+		if (grouped) {
 			this.refresh_groups();
 			return;
 		}
@@ -246,13 +303,14 @@ class MosaicBox : Gtk.Widget {
 		return this.high;
 	}
 
-	// what has a cell, each after what it is over; the one under the cursor is over all
+	// what has a cell, each after what it is over; the one under the cursor is over all,
+	// unless the pointer put it there: it would hide what can be pointed at
 	private GenericArray<Tile> spots() {
 		if (this.inside == null) return this.mosaic.tiles;
 		var all = new GenericArray<Tile>();
 		unowned Tile? top = null;
 		foreach (unowned Tile t in this.inside.tiles.data) {
-			if (t.at == (int) this.view.sel.selected) top = t;
+			if (!this.view.by_pointer && t.at == (int) this.view.sel.selected) top = t;
 			else all.add(t);
 		}
 		if (top != null) all.add(top);
@@ -279,6 +337,109 @@ class MosaicBox : Gtk.Widget {
 		}
 	}
 
+	// From the group that is open now, as it is, to all of them
+	private void start_zoom() {
+		if (this.zoomed) return;
+		this.zoomed = true;
+		for (int i = 0; i < this.shown.length; i++) if (this.shown[i].open) this.zoom_group = i;
+		if (this.zoom_group >= 0) this.animate(ZOOM_OUT);
+	}
+
+	// Into the group of an item, or the one that is open; then the view closes
+	public bool leave(Item? it) {
+		int to = -1;
+		this.settle(this.get_width(), this.get_height());
+		for (int i = 0; i < this.shown.length && this.inside != null; i++) {
+			unowned Group g = this.shown[i];
+			if (g.placed && (it != null ? g.name == it.group : g.open)) to = i;
+		}
+		if (to < 0) return false;
+		double left = this.moving() && to == this.zoom_group ? this.zoom_at() : 1;
+		this.zoom_group = to;
+		this.place_zoom();
+		this.zoom_in = left;
+		if (this.animate(ZOOM_IN)) return true;
+		this.zoom_in = -1;
+		return false;
+	}
+
+	private uint ticking = 0;
+
+	private bool animate(double time) {
+		if (!this.get_settings().gtk_enable_animations) return false;
+		if (this.ticking != 0) this.remove_tick_callback(this.ticking);
+		this.zoom = 0;
+		this.zoom_last = 0;
+		this.clip(false);
+		bool report = Environment.get_variable("NTRM_FRAMES") != null;
+		string times = "";
+		this.ticking = this.add_tick_callback((w, clock) => {
+			int64 now = clock.get_frame_time();
+			if (report && this.zoom_last > 0) times += " %.0f".printf((now - this.zoom_last) / 1000.0);
+			if (this.zoom >= 1) {
+				// what it ended at has been drawn
+				this.ticking = 0;
+				if (report) stderr.printf("%s, ms per frame:%s\n", this.get_native().get_renderer().get_type().name(), times);
+				if (this.zoom_in >= 0) this.view.screen.left(this.view);
+				else this.clip(true);
+				return false;
+			}
+			// what is drawn first may take a while: it is not to be a jump
+			if (this.zoom_last > 0) this.zoom += int64.min(now - this.zoom_last, this.zoom > 0 ? FRAME : FRAME / 2) / time;
+			this.zoom_last = now;
+			if (this.zoom > 1 || this.inside == null || this.zoom_group >= this.shown.length) this.zoom = 1;
+			double at = this.zoom_at();
+			this.cells.foreach((it, cell) => {
+				((PlacedCell) cell).shown = at;
+				cell.row.img.quick = this.moving();
+				cell.queue_draw();
+			});
+			foreach (unowned GroupCell g in this.group_cells.data) g.lbl.opacity = at;
+			this.queue_draw();
+			return true;
+		});
+		return true;
+	}
+
+	// what is zoomed is as large as the window
+	private void clip(bool on) {
+		for (var w = this.get_parent(); w != null; w = w.get_parent()) {
+			w.overflow = on ? Gtk.Overflow.HIDDEN : Gtk.Overflow.VISIBLE;
+			if (w is Gtk.ScrolledWindow) break;
+		}
+	}
+
+	public bool moving() { return this.zoom < 1 || this.zoom_in >= 0; }
+
+	// 0 is the group as it is in the window, 1 all of them. Fast, then slower
+	private double zoom_at() {
+		double left = (1 - this.zoom) * (1 - this.zoom);
+		return this.zoom_in >= 0 ? this.zoom_in * left : 1 - left;
+	}
+
+	private void place_zoom() {
+		unowned GroupTile g = this.inside.groups[this.zoom_group];
+		this.zoom_to = { { g.fx, g.fy }, { g.fw, g.fh } };
+	}
+
+	public override void snapshot(Gtk.Snapshot s) {
+		var here = Graphene.Point.zero();
+		if (!this.moving() || this.inside == null || this.zoom_group >= this.shown.length || !this.compute_point((Gtk.Widget) this.get_root(), { 0, 0 }, out here)) {
+			base.snapshot(s);
+			return;
+		}
+		unowned Group g = this.shown[this.zoom_group];
+		float to_x = this.zoom_to.origin.x, to_y = this.zoom_to.origin.y, to_w = this.zoom_to.size.width;
+		double at = this.zoom_at(), dense = this.get_scale_factor();
+		double x = g.x / dense - here.x, y = g.y / dense - here.y;
+		double k = (g.width / dense * (1 - at) + to_w * at) / to_w;
+		s.save();
+		s.translate({ (float) (x * (1 - at) + to_x * at - to_x * k), (float) (y * (1 - at) + to_y * at - to_y * k) });
+		s.scale((float) k, (float) k);
+		base.snapshot(s);
+		s.restore();
+	}
+
 	// its own name, and that of its item under the cursor
 	private void name_group(int i) {
 		var cur = this.view.current();
@@ -299,15 +460,24 @@ class MosaicBox : Gtk.Widget {
 		min_base = nat_base = -1;
 	}
 
-	// only what is on the screen, or near it, has a cell
-	public override void size_allocate(int width, int height, int baseline) {
+	// What is measured is packed too: back to how it is shown
+	private void settle(int width, int height) {
 		// what scrolls has the smallest pictures: nothing to search for
 		if (this.pack(width, 0) < height) this.pack(width, height);
+	}
+
+	// only what is on the screen, or near it, has a cell
+	public override void size_allocate(int width, int height, int baseline) {
+		this.settle(width, height);
 		double near = this.scroll.page_size / 2;
 		double top = this.scroll.value - near, bottom = this.scroll.value + this.scroll.page_size + near;
 		var now = new HashTable<Item, MosaicCell>(direct_hash, direct_equal);
 		Tile[] seen = {};
-		if (this.inside != null) this.allocate_groups(top, bottom);
+		if (this.inside != null) {
+			this.start_zoom();
+			this.allocate_groups(top, bottom);
+			if (this.moving() && this.zoom_group < this.shown.length) this.place_zoom();
+		}
 		var spots = this.spots();   // (held: the loop does not)
 		foreach (unowned Tile t in spots.data) {
 			if (t.y + t.ch < top || t.y > bottom) continue;
@@ -330,17 +500,21 @@ class MosaicBox : Gtk.Widget {
 			var cell = this.cells[it];
 			bool selected = t.at == (int) this.view.sel.selected;
 			if (cell == null) {
-				cell = this.spare.length > 0 ? this.spare.steal_index(this.spare.length - 1) : this.make();
+				cell = this.spare.length > 0 ? this.spare.steal_index(this.spare.length - 1) : this.make(this.inside != null);
 				this.cells[it] = cell;
 				cell.set_child_visible(true);
 				cell.asked = 0;
 				cell.row.img.clear();
 				this.rows.bind(cell.row, it, selected);
+				if (this.inside != null) {
+					((PlacedCell) cell).shown = this.zoom_at();
+					((PlacedCell) cell).single = this.rows.one_click();
+				}
+				cell.row.img.quick = this.moving();
 			}
 			cell.row.at = t.at;
 			this.show_cursor(cell, selected);
 			if (this.inside != null) {
-				cell.add_css_class("placed");
 				cell.row.lbl.visible = cell.row.sub.visible = false;
 				cell.row.img.stretch = !named(this.view, it);   // its place is rounded to pixels
 				if (cell.get_prev_sibling() != last) cell.insert_after(this, last);
@@ -372,6 +546,7 @@ class MosaicBox : Gtk.Widget {
 		if (named(this.view, it)) size = int.min(size, NAMED_MOST);
 		if (size <= cell.asked) return;
 		cell.asked = size;
+		if (this.inside != null && this.view.screen.icons.now(cell.row.img, it.icon, size)) return;
 		this.rows.load_icon(cell.row, it, size);
 	}
 
@@ -394,6 +569,7 @@ class MosaicBox : Gtk.Widget {
 	}
 
 	private void reveal(int pos) {
+		this.settle(this.get_width(), this.get_height());
 		var spots = this.spots();   // (held: the loop does not)
 		foreach (unowned Tile t in spots.data) {
 			if (t.at == pos && this.inside != null) {
@@ -413,7 +589,12 @@ class MosaicBox : Gtk.Widget {
 
 	public int go(string way, int pos) {
 		int page = (int) this.scroll.page_size;
+		this.settle(this.get_width(), this.get_height());
 		return this.inside != null ? this.inside.go(way, pos, page) : this.mosaic.go(way, pos, page);
+	}
+
+	public void pointed() {
+		if (this.inside != null) this.queue_allocate();
 	}
 
 	public RowBox? row_of(Item? it) {
@@ -443,4 +624,7 @@ class MosaicLayout : Layout {
 	public override void scroll(uint pos) { this.box.scroll_to((int) pos); }
 	public override int go(string way, int pos) { return this.box.go(way, pos); }
 	public override Gtk.Widget? cursor_widget() { return this.box.row_of(this.view.current()); }
+	public override bool leave(Item? it) { return this.box.leave(it); }
+	public override void pointed() { this.box.pointed(); }
+	public override bool moving() { return this.box.moving(); }
 }

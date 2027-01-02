@@ -14,6 +14,7 @@ class Theme : Object {
 	public Gdk.RGBA bg = {};
 	public Gdk.RGBA picked_fg = {};   // text on what is selected
 	public bool dark = true;
+	public Gdk.RGBA mark = {};   // a line to be seen: of the color of what is selected, if that can be
 	public bool plain_selected = false;   // the colors of text do not show on it
 	public signal void changed();
 
@@ -124,7 +125,12 @@ class Theme : Object {
 		// blue is what names of folders have, and most themes the cursor
 		Gdk.RGBA sel, blue = {};
 		blue.parse(this.dark ? ANSI_BASE16[4] : ANSI_LIGHT16[4]);
-		this.plain_selected = theme_color("theme_selected_bg_color", out sel) && contrast(sel, blue) < 3;
+		this.mark = this.fg;
+		if (!theme_color("theme_selected_bg_color", out sel)) this.plain_selected = false;
+		else {
+			this.plain_selected = contrast(sel, blue) < 3;
+			if (contrast(sel, this.bg) >= 3) this.mark = sel;
+		}
 	}
 
 	// NAME/gtk-4.0/ntrm.css, over our own style sheet and under the user's

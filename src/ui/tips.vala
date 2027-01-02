@@ -7,6 +7,7 @@ namespace Tips {
 	private static double last_x = -1;
 	private static double last_y = -1;
 	private static bool known = false;
+	private static bool moving = false;   // in the event that is handled now
 	private static uint hidden_at = uint.MAX;   // `moves' when the window was left
 	private static unowned Gtk.Widget? shown = null;
 
@@ -20,19 +21,34 @@ namespace Tips {
 			x = cx;
 			y = cy;
 		}
-		if (known && (x != last_x || y != last_y)) moves++;
+		moving = known && (x != last_x || y != last_y);
+		if (moving) moves++;
 		known = true;
 		last_x = x;
 		last_y = y;
 	}
 
-	public void watch(Gtk.Window win) {
-		if (X11.is_x11() && !known) seen(0, 0);
+	public delegate void Moved();
+
+	// when the pointer moves over a widget: not when that comes to be under it
+	public void on_move(Gtk.Widget w, owned Moved f) {
+		var motion = new Gtk.EventControllerMotion();
+		motion.motion.connect((x, y) => { if (moving) f(); });
+		w.add_controller(motion);
+	}
+
+	// (a popover has to be followed too: it keeps what it gets to itself)
+	public void follow(Gtk.Widget w) {
 		var motion = new Gtk.EventControllerMotion();
 		motion.propagation_phase = Gtk.PropagationPhase.CAPTURE;
 		motion.enter.connect((x, y) => seen(x, y));
 		motion.motion.connect((x, y) => seen(x, y));
-		((Gtk.Widget) win).add_controller(motion);
+		w.add_controller(motion);
+	}
+
+	public void watch(Gtk.Window win) {
+		if (X11.is_x11() && !known) seen(0, 0);
+		follow(win);
 		// A window manager that hides the window (another workspace) sends no
 		// leave event that GTK would act on, and the tooltip is a window too
 		win.notify["is-active"].connect(() => { if (!win.is_active) hide(); });

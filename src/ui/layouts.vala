@@ -31,6 +31,12 @@ class Layout : Object {
 	public virtual int page() { return 10; }
 	public virtual bool zoom(int d) { return false; }
 	public virtual Gtk.Widget? cursor_widget() { return null; }
+	// show how the view ends, with the item picked if any, then close it; or don't
+	public virtual bool leave(Item? it) { return false; }
+	// the pointer was put on the item under the cursor
+	public virtual void pointed() {}
+	// what it shows is on its way to its place
+	public virtual bool moving() { return false; }
 
 	// Where a layout without even rows goes from an item: see Mosaic.go().
 	// -2: the order of the list and columns() tell
@@ -166,6 +172,9 @@ class Rows : Object {
 			}
 		});
 		row.add_controller(click);
+		Tips.on_move(row, () => {
+			if (row.item != null) this.view.point_at(row.position());
+		});
 		if (li != null) li.notify["selected"].connect(() => row.picked(li.selected));
 		add_long_press(row, (x, y) => this.other_button(row, 3, x, y));
 		row.beside.connect((x, y) => this.other_button(row, 3, x, y));
@@ -242,11 +251,7 @@ class Rows : Object {
 		return true;
 	}
 
-	// menus and launchers act on one click, files and multiple choice on two
-	public bool one_click() {
-		string lay = this.view.layout_name();
-		return (lay == "list" || lay == "grid" || lay == "mosaic") && !this.view.is_files() && !this.view.get_on("multi");
-	}
+	public bool one_click() { return this.view.one_click(); }
 
 	private void drag_source(RowBox row) {
 		var ds = new Gtk.DragSource();

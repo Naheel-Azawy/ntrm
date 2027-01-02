@@ -105,6 +105,31 @@ namespace Images {
 		return job;
 	}
 
+	// A plain BMP of 32 bits, rows from the top down, as written by programs
+	// that are in a hurry: nothing to decode
+	public Gdk.Texture? plain(string path, int64 most_bytes) {
+		const int HEAD = 54;
+		Posix.Stat st;
+		if (Posix.stat(path, out st) != 0 || !Posix.S_ISREG(st.st_mode) || st.st_size <= HEAD || st.st_size > most_bytes) return null;
+		var f = FileStream.open(path, "r");
+		uint8 b[54];
+		if (f == null || f.read(b) != HEAD || b[0] != 'B' || b[1] != 'M') return null;
+		int32 w = le32(b, 18), h = le32(b, 22);
+		if (le32(b, 10) != HEAD || le32(b, 14) != 40 || b[28] != 32 || b[29] != 0 || le32(b, 30) != 0) return null;
+		if (w < 1 || w > 16384 || h > -1 || h < -16384 || (int64) w * -h * 4 > st.st_size - HEAD) return null;
+		var data = new uint8[(size_t) w * -h * 4];
+		if (f.read(data) != data.length) return null;
+		for (size_t i = 3; i < data.length; i += 4) data[i] = 255;   // not said to be an alpha
+		var pixels = new Bytes.take((owned) data);
+		var tex = new Gdk.MemoryTexture(w, -h, Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED, pixels, (size_t) w * 4);
+		tex.set_data<Bytes>("pixels", pixels);   // for ScaledTexture.snapshot_quick
+		return tex;
+	}
+
+	private int32 le32(uint8[] b, int at) {
+		return (int32) ((uint) b[at] | (uint) b[at + 1] << 8 | (uint) b[at + 2] << 16 | (uint) b[at + 3] << 24);
+	}
+
 	private Gdk.Pixbuf? upright(Gdk.Pixbuf? pb) {
 		return pb == null ? null : (pb.apply_embedded_orientation() ?? pb);
 	}

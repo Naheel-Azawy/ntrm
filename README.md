@@ -20,7 +20,8 @@ sudo make install     # PREFIX=/usr/local, with the man page and Emacs mode
 ```
 
 Build options, given to both commands: `WEB=0` (no web view, no webkitgtk),
-`LAYER_SHELL=0`, `WAYLAND=0`. For Arch, see `packaging/arch/PKGBUILD`.
+`GPU=1` (drawn by the GPU, which takes more memory; `GSK_RENDERER=ngl` or `cairo`
+in the environment chooses at run time), `LAYER_SHELL=0`, `WAYLAND=0`. For Arch, see `packaging/arch/PKGBUILD`.
 
 ```sh
 make check            # unit and end-to-end tests (Xvfb, xdotool; tmux optional)

@@ -340,8 +340,10 @@ Show a view in place of the current one, or beside it. With
 a narrow window moves it underneath, or folds it away with
 .BR narrow=drawer .
 .TP
-.B :: group NAME size=WxH \fR[\fBtext=T\fR] [\fBcursor=VALUE\fR]
+.B :: group NAME size=WxH \fR[\fBtext=T\fR] [\fBcursor=VALUE\fR] [\fBpos=X,Y\fR] [\fBopen=on\fR]
 Group of a mosaic, whose items are shown where they really are; it comes before them.
+With a position, in the window, accepting one of its items zooms into it before the view closes.
+The view opens zoomed in on the open one, and aborting zooms back into it.
 .TP
 .B :: hide NAME
 Remove a view from a split.
@@ -568,6 +570,9 @@ uses the alternate screen or waits for input.
 .TP
 .B unfocus
 close or keep.
+.TP
+.BR picture
+Image file behind everything in the window.
 .TP
 .BR opacity ", " radius ", " solid ", " fg ", " bg
 Appearance.
@@ -802,6 +807,9 @@ move; Tab marks (with
 else moves down); Ctrl\-A marks all; typing searches; Menu or Shift\-F10 opens
 the context menu; Ctrl\-Plus, Ctrl\-Minus and Ctrl\-0 zoom; Shift\-Up and
 Shift\-Down scroll the preview; F9 toggles the sidebar.
+Where one item is chosen with one click (not files, nor with
+.BR multi=on ),
+the pointer moves the cursor when it moves over an item.
 .SS Terminal
 .EX
 Ctrl+Shift+C / V          copy / paste
@@ -817,6 +825,20 @@ Ctrl+Shift+Esc            dismiss an element
 Set in the programs of an
 .B ntrm
 terminal.
+.TP
+.B GSK_RENDERER
+What draws the windows, as in any GTK program:
+.B cairo
+(the CPU),
+.BR ngl ,
+.B gl
+or
+.BR vulkan .
+Unset, it is the CPU, which takes less memory, or what GTK prefers if built with
+.BR GPU=1 .
+.TP
+.B NTRM_FRAMES
+If set, the time of each frame of the zoom of a mosaic is written to stderr.
 .TP
 .B NTRM_PREVIEW
 Set to 1 for a text preview command. A first output line

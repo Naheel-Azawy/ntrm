@@ -9,6 +9,17 @@ public class IconPic : Gtk.Widget {
 	public bool fill = false;   // as large as the room it is given, not as its size
 	public bool stretch = false;   // and of its shape
 	public signal void pictured(double ratio);
+	private bool moves = false;
+
+	// what moves is drawn quickly, rather than well
+	public bool quick {
+		get { return this.moves; }
+		set {
+			if (value == this.moves) return;
+			this.moves = value;
+			this.queue_draw();
+		}
+	}
 
 	static construct {
 		set_css_name("image");
@@ -67,7 +78,7 @@ public class IconPic : Gtk.Widget {
 		if (this.pic is Gtk.SymbolicPaintable) {
 			var fg = this.get_color();
 			((Gtk.SymbolicPaintable) this.pic).snapshot_symbolic(s, w, h, { fg, fg, fg, fg });
-		} else {
+		} else if (!this.quick || !(this.get_native().get_renderer() is Gsk.CairoRenderer) || !(this.pic is ScaledTexture) || !((ScaledTexture) this.pic).snapshot_quick(s, w, h)) {
 			this.pic.snapshot(s, w, h);
 		}
 		s.restore();
@@ -83,6 +94,7 @@ public class IconPic : Gtk.Widget {
 // decoded for a HiDPI screen is as big as one decoded for a normal one,
 // only sharper.
 class ScaledTexture : Object, Gdk.Paintable {
+	private Cairo.ImageSurface? raw = null;   // of the pixels of the texture: goes before it
 	private Gdk.Texture tex;
 	private int w;
 	private int h;
@@ -97,8 +109,27 @@ class ScaledTexture : Object, Gdk.Paintable {
 		this.h = int.max(1, (size * tex.height + longer / 2) / longer);
 	}
 
+	// GTK has cairo average all the pixels of what gets smaller, which takes
+	// 10 times as long, and copies them first. A GPU has no use for this
+	public bool snapshot_quick(Gtk.Snapshot s, double width, double height) {
+		unowned Bytes? pixels = this.tex.get_data<Bytes>("pixels");
+		if (pixels == null) return false;
+		if (this.raw == null)
+			this.raw = new Cairo.ImageSurface.for_data((uchar[]) pixels.get_data(), Cairo.Format.RGB24, this.tex.width, this.tex.height, this.tex.width * 4);
+		var cr = s.append_cairo({ { 0, 0 }, { (float) width, (float) height } });
+		cr.scale(width / this.tex.width, height / this.tex.height);
+		cr.set_source_surface(this.raw, 0, 0);
+		cr.get_source().set_filter(Cairo.Filter.BILINEAR);
+		cr.get_source().set_extend(Cairo.Extend.PAD);
+		cr.paint();
+		return true;
+	}
+
 	public void snapshot(Gdk.Snapshot snapshot, double width, double height) {
-		this.tex.snapshot(snapshot, width, height);
+		// much smaller, it would lose lines
+		if (this.tex.width > 1.5 * width && snapshot is Gtk.Snapshot)
+			((Gtk.Snapshot) snapshot).append_scaled_texture(this.tex, Gsk.ScalingFilter.TRILINEAR, { { 0, 0 }, { (float) width, (float) height } });
+		else this.tex.snapshot(snapshot, width, height);
 	}
 
 	public int get_intrinsic_width() {
@@ -437,6 +468,7 @@ class IconLoader {
 	// Thumbnails, one per image file and size. Unlike theme icons they grow
 	// with every folder shown, so the oldest go first past THUMBS_MAX.
 	private const int THUMBS_MAX = 800;
+	private const int64 PLAIN_MOST = 64 * 1024 * 1024;
 	private const int KEPT_MOST = 512;   // larger pictures are not kept: megabytes each
 	private Gee.HashMap<string, Gdk.Paintable> thumb_cache = new Gee.HashMap<string, Gdk.Paintable>();
 	private Gee.LinkedList<string> thumb_order = new Gee.LinkedList<string>();
@@ -544,6 +576,16 @@ class IconLoader {
 			});
 			return;
 		}
+		var plain = job.fit ? null : Images.plain(job.path, PLAIN_MOST);
+		if (plain != null) {
+			GLib.Idle.add(() => {
+				this.job_ended();
+				this.finish(job.key, new ScaledTexture(plain, job.size));
+				this.schedule();
+				return false;
+			});
+			return;
+		}
 		Gdk.Pixbuf? pb = null;
 		var im = Images.decode(job.path, job.px, job.fit, 40 * 1024 * 1024);
 		if (im != null) pb = job.fit ? fit_up(im, job.px) : im;
@@ -555,6 +597,15 @@ class IconLoader {
 			this.schedule();
 			return false;
 		});
+	}
+
+	// At once, if that takes no time: for what has to be in the first frame
+	public bool now(IconPic img, string path, int size) {
+		var plain = this.files && path.has_prefix("/") ? Images.plain(path, PLAIN_MOST) : null;
+		if (plain == null) return false;
+		bump_gen(img);
+		img.show_picture(new ScaledTexture(plain, size));
+		return true;
 	}
 
 	private void finish(string key, Gdk.Paintable? pb) {

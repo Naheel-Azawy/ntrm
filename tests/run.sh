@@ -444,7 +444,7 @@ check mosaic-bad-size "bad size" "$(sed -n 2p mosaic.out)"
 
 # groups: by where the items are in them, and from one to another at its cursor
 groups() {
-	{ { printf '%s\n' ":: set layout=mosaic cursor=value:a" ":: group g size=100x50 cursor=b text=G" ":: group h size=100x50 cursor=d" \
+	{ { printf '%s\n' ":: set layout=mosaic cursor=value:a" ":: group g size=100x50 cursor=b text=G pos=0,0 open=on" ":: group h size=100x50 cursor=d pos=0,0" \
 		":: item a group=g size=50x50 pos=0,0" ":: item b group=g size=50x50 pos=50,0" ":: item c group=h size=50x50 pos=0,0" \
 		":: item d group=h size=50x50 pos=50,0" ":: item out" ":: group bad size=5"; sleep 4; } |
 		timeout 15 ntrm script --window >mosaic.out 2>mosaic.err; } &
@@ -455,8 +455,8 @@ groups() {
 	tail -n 1 mosaic.out
 }
 check groups-right b "$(groups Right)"
-check groups-enter d "$(groups Right Right)"
-check groups-back b "$(groups Right Right Left Left)"
+check groups-enter c "$(groups Right Right)"
+check groups-back a "$(groups Right Right Right Left Left Left)"
 check groups-bad "a group needs a name and a size" "$(sed -n 2p mosaic.out)"
 
 # colors of its own reach all of a window; what matches is tinted, and only that

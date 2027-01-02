@@ -17,7 +17,7 @@ public const string[] WINDOW_KEYS = {
 	"css", "nb", "nf", "sb", "sf", "clip",
 	"title", "class", "size", "pos", "float", "dock", "monitor", "margin", "unfocus",
 	"opacity", "solid", "mode", "modal", "keep", "place", "fullscreen",
-	"fg", "bg", "on-eof", "popup", "lazy", "radius",
+	"fg", "bg", "on-eof", "popup", "lazy", "radius", "picture",
 	"anchor"   // added by the client for an inline element in tmux
 };
 public const string[] TERM_KEYS = {

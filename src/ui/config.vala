@@ -129,6 +129,15 @@ class Config : Object {
 				family.replace("\\", "").replace("\"", "").replace("\n", ""), size.to_str(buf)));
 			css_add_provider(display, fc, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 		}
+		// where the pointer moves the cursor, it has no mark of its own, whatever
+		// the theme says
+		var one = new Gtk.CssProvider();
+		one.load_from_string("""
+			.single .itemview > row:hover:not(:selected), .single .itemview > child:hover:not(:selected),
+			.single .foot:not(.current) button:hover, list.single > row:hover:not(:selected),
+			window.ntrm .ntview.pane:not(:focus-within) .foot.current, window.ntrm popover.menu button:hover:not(.current) { background: none; box-shadow: none; }
+		""");
+		css_add_provider(display, one, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
 		string user = Path.build_filename(Environment.get_user_config_dir(), "ntrm", "style.css");
 		if (FileUtils.test(user, FileTest.EXISTS)) {
 			var p = new Gtk.CssProvider();

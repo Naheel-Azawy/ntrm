@@ -244,7 +244,7 @@ public class GroupTile : Tile {
 public class Groups {
 	public GenericArray<GroupTile> groups;
 	public GenericArray<Tile> tiles;      // `row' is the group; those of a group are from the lowest to the highest
-	public int[] entry;                   // the tile of each group to enter it at, or -1
+	public int[] entry;                   // the tile of each group that is meant by it, or -1
 
 	public Groups(GenericArray<GroupTile> groups, GenericArray<Tile> tiles, int[] entry) {
 		this.groups = groups;
@@ -258,8 +258,8 @@ public class Groups {
 		while (i < n && this.tiles[i].at != at) i++;
 		if (i == n) return -1;
 		switch (way) {
-		case "first": return this.tiles[this.enter(0, 0)].at;
-		case "last":  return this.tiles[this.enter(this.groups.length - 1, 0)].at;
+		case "first": return this.tiles[this.enter(0)].at;
+		case "last":  return this.tiles[this.enter(this.groups.length - 1)].at;
 		}
 		int to = i;
 		do {
@@ -270,53 +270,93 @@ public class Groups {
 		return to == i ? -1 : this.tiles[to].at;
 	}
 
-	private int enter(int g, int nearest) {
+	private int enter(int g) {
 		if (this.entry[g] >= 0) return this.entry[g];
-		if (this.tiles[nearest].row == g) return nearest;
 		for (int i = 0; i < this.tiles.length; i++) if (this.tiles[i].row == g) return i;
-		return nearest;
+		return 0;
 	}
 
 	private int beside(int i, string way) {
 		unowned Tile from = this.tiles[i];
 		bool across = way == "left" || way == "right";
 		int d = way == "left" || way.has_suffix("up") ? -1 : 1;
+		for (int k = i + d; across && k >= 0 && k < this.tiles.length && this.tiles[k].row == from.row; k += d) {
+			// one right over another has no side: they follow each other
+			if (same(this.tiles[k], from)) return k;
+		}
 		int best = -1;
 		double least = double.MAX;
-		for (int k = across ? i + d : 0; k >= 0 && k < this.tiles.length; k += across ? d : 1) {
-			// one right over another has no side: they follow each other
-			unowned Tile t = this.tiles[k];
-			if (!across || t.row != from.row) break;
-			if (same(t, from)) return k;
-		}
 		for (int k = 0; k < this.tiles.length; k++) {
 			unowned Tile t = this.tiles[k];
-			if (k == i || same(t, from)) continue;
-			// left and right stay in the row
-			if (across && this.groups[t.row].row != this.groups[from.row].row) continue;
-			double dx = (2 * t.x + t.cw - 2 * from.x - from.cw) / 2.0, dy = (2 * t.y + t.ch - 2 * from.y - from.ch) / 2.0;
-			double ahead = d * (across ? dx : dy), aside = (across ? dy : dx).abs();
-			// in a group: more that way than to the side, or nearly
-			if (ahead <= 0 || (t.row == from.row && ahead < aside / 2)) continue;
-			double off = across ? apart(t.y, t.ch, from.y, from.ch) : apart(t.x, t.cw, from.x, from.cw);
-			double cost = ahead + 3 * off + aside / 8;
-			if (t.row != from.row) cost += 1000000;   // all of a group before the next one
+			if (t.row != from.row || same(t, from)) continue;
+			double ahead = d * (across ? middle(t.x, t.cw) - middle(from.x, from.cw) : middle(t.y, t.ch) - middle(from.y, from.ch));
+			double aside = (across ? middle(t.y, t.ch) - middle(from.y, from.ch) : middle(t.x, t.cw) - middle(from.x, from.cw)).abs();
+			int past = across ? apart(t.x, t.cw, from.x, from.cw) : apart(t.y, t.ch, from.y, from.ch);
+			int off = across ? apart(t.y, t.ch, from.y, from.ch) : apart(t.x, t.cw, from.x, from.cw);
+			bool beyond = past > -EDGE, facing = off < -EDGE;
+			// what is only to the side of it is not that way. What is over it, or
+			// across a corner, is if it is more that way than to the side, or nearly
+			if (ahead <= 0 || (!beyond && !facing) || (!(beyond && facing) && ahead < aside / 2)) continue;
+			double cost = ahead + 3 * int.max(0, off) + aside / 8 - (k == this.entry[t.row] ? EDGE : 0);
 			if (cost < least) {
 				least = cost;
 				best = k;
 			}
 		}
-		if (best >= 0) return this.tiles[best].row == from.row ? best : this.enter(this.tiles[best].row, best);
-		int n = this.groups.length;
-		return across && n > 1 ? this.enter((from.row + d + n) % n, i) : -1;
+		return best >= 0 ? best : this.next_group(from, across, d);
+	}
+
+	// Into the group on that side, or from the end of a row into the next row, at
+	// what is nearest to where it came from
+	private int next_group(Tile from, bool across, int d) {
+		unowned GroupTile mine = this.groups[from.row];
+		double x = middle(from.x, from.cw), y = middle(from.y, from.ch);
+		int n = this.groups.length, to = -1, best = -1;
+		double least = double.MAX;
+		if (across && n > 1) to = (from.row + d + n) % n;
+		for (int g = 0; !across && g < n; g++) {
+			unowned GroupTile t = this.groups[g];
+			if (t.row != mine.row + d) continue;
+			double off = 1000 * outside(x, t.fx, t.fw) + (middle(t.fx, t.fw) - middle(mine.fx, mine.fw)).abs();
+			if (off < least) {
+				least = off;
+				to = g;
+			}
+		}
+		if (to < 0) return -1;
+		unowned GroupTile there = this.groups[to];
+		y = there.fy + (y - mine.fy) * there.fh / mine.fh;
+		least = double.MAX;
+		for (int k = 0; k < this.tiles.length; k++) {
+			unowned Tile t = this.tiles[k];
+			if (t.row != to) continue;
+			int deep = across ? t.x - there.fx : t.y - there.fy;
+			if (d < 0) deep = across ? there.fx + there.fw - t.x - t.cw : there.fy + there.fh - t.y - t.ch;
+			double cost = deep + 3 * (across ? outside(y, t.y, t.ch) : outside(x, t.x, t.cw)) - (k == this.entry[to] ? EDGE : 0);
+			// (the last of those at one place is over the others)
+			if (cost <= least) {
+				least = cost;
+				best = k;
+			}
+		}
+		return best;
+	}
+
+	private const int EDGE = 4;   // what is no more than this is rounding
+
+	private static double middle(int at, int length) { return at + length / 2.0; }
+
+	// how far a point is from a stretch
+	private static double outside(double at, int from, int length) {
+		return double.max(0, double.max(from - at, at - from - length));
 	}
 
 	private static bool same(Tile a, Tile b) {
 		return (2 * a.x + a.cw - 2 * b.x - b.cw).abs() <= 4 && (2 * a.y + a.ch - 2 * b.y - b.ch).abs() <= 4;
 	}
 
-	// the room between two stretches
+	// the room between two stretches, or less than 0 if they overlap
 	private static int apart(int a, int a_long, int b, int b_long) {
-		return int.max(0, int.max(a - b - b_long, b - a - a_long));
+		return int.max(a - b - b_long, b - a - a_long);
 	}
 }

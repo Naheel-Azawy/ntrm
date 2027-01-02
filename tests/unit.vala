@@ -190,9 +190,64 @@ void test_mosaic() {
 	var inner = new Groups(groups, list, { 2, -1 });
 	check(inner.go("left", 2, 0) == 0 && inner.go("right", 2, 0) == 1 && inner.go("right", 0, 0) == 2, "sides in a group");
 	check(inner.go("down", 2, 0) == 3 || inner.go("down", 2, 0) == 4, "below is the next group");
-	check(inner.go("up", 3, 0) == 2 && inner.go("up", 2, 0) == -1, "a group is entered at its own");
+	check((inner.go("up", 3, 0) == 0 || inner.go("up", 3, 0) == 1) && inner.go("up", 2, 0) == -1, "a group is entered at what is nearest");
 	check(inner.go("right", 3, 0) == 4 && inner.go("left", 4, 0) == 3, "one over another");
-	check(inner.go("left", 3, 0) == 2 && inner.go("first", 4, 0) == 2, "around the groups");
+	check(inner.go("left", 3, 0) == 1 && inner.go("first", 4, 0) == 2, "around the groups");
+
+	// desktops as they are: all of it can be reached, and up and down stay in line
+	var around = new Rand.with_seed(5);
+	bool all = true, straight = true;
+	for (int round = 0; round < 500; round++) {
+		groups = new GenericArray<GroupTile>();
+		list = new GenericArray<Tile>();
+		packed = new GenericArray<Tile>();
+		int[] entry = {};
+		for (int g = around.int_range(1, 8); g > 0; g--) {
+			groups.add(new GroupTile(1920, 1047));
+			packed.add(groups[groups.length - 1]);
+			// split in two as bspwm does, with something over it at times
+			int[] x = { 0 }, y = { 0 }, w = { 1920 }, h = { 1047 };
+			for (int k = around.int_range(0, 4); k > 0; k--) {
+				int cut = around.int_range(0, x.length);
+				if (w[cut] >= h[cut]) { w[cut] /= 2; x += x[cut] + w[cut]; y += y[cut]; w += w[cut]; h += h[cut]; }
+				else { h[cut] /= 2; x += x[cut]; y += y[cut] + h[cut]; w += w[cut]; h += h[cut]; }
+			}
+			if (around.boolean()) { x += around.int_range(0, 1200); y += around.int_range(0, 600); w += 600; h += 400; }
+			entry += list.length + around.int_range(0, x.length);
+			for (int k = 0; k < x.length; k++) {
+				var t = new Tile();
+				t.at = list.length;
+				t.row = groups.length - 1;
+				t.w = w[k];
+				t.h = h[k];
+				t.cx = x[k] + t.w / 2;
+				t.cy = y[k] + t.h / 2;
+				list.add(t);
+			}
+		}
+		m = new Mosaic(packed);
+		m.pack(1908, 1030, 0, 24, 24, 128);
+		foreach (var g in groups.data) g.frame(24);
+		foreach (var t in list.data) groups[t.row].put(t);
+		inner = new Groups(groups, list, entry);
+		int[] todo = { 0 };
+		var been = new bool[list.length];
+		been[0] = true;
+		for (int i = 0; i < todo.length; i++) {
+			foreach (string way in new string[] { "up", "down", "left", "right" }) {
+				int to = inner.go(way, todo[i], 0);
+				if (to < 0) continue;
+				unowned Tile here = list[todo[i]], there = list[to];
+				if (way == "up" && 2 * there.y + there.ch >= 2 * here.y + here.ch || way == "down" && 2 * there.y + there.ch <= 2 * here.y + here.ch) straight = false;
+				if (been[to]) continue;
+				been[to] = true;
+				todo += to;
+			}
+		}
+		if (todo.length < list.length) all = false;
+	}
+	check(all, "everything can be reached with the arrows");
+	check(straight, "up is up and down is down");
 
 	var rnd = new Rand.with_seed(3);
 	bool ok = true;

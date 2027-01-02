@@ -8,6 +8,8 @@ class View : Gtk.Box {
 	private HashTable<string, string> cfg = new HashTable<string, string>(str_hash, str_equal);
 	public GenericArray<Item> items = new GenericArray<Item>();
 	private HashTable<string, Item> by_id = new HashTable<string, Item>(str_hash, str_equal);
+	public bool by_pointer = false;   // the cursor was last moved by it
+	public bool leaving = false;   // it has sent its last event, and closes itself
 	public GLib.ListStore store = new GLib.ListStore(typeof(Item));
 	public Gtk.SingleSelection sel;
 	private HashTable<string, string> binds = new HashTable<string, string>(str_hash, str_equal);
@@ -642,6 +644,8 @@ class View : Gtk.Box {
 		this.header_lbl.label = this.get_str("header");
 		this.header_lbl.visible = this.header_lbl.label != "";
 
+		if (this.one_click()) this.add_css_class("single");
+		else this.remove_css_class("single");
 		this.update_toolbar();
 		this.update_footer();
 		this.tools.build();
@@ -890,10 +894,41 @@ class View : Gtk.Box {
 				more.clicked.connect(() => this.popup_at(item.menu, more));
 				line.append(more);
 			}
+			int at = this.foot_cells.length;
+			Tips.on_move(line, () => this.point_at_footer(at));
 			this.footer.append(line);
 			this.foot_cells += line;
 		}
 		this.footer.visible = now.length > 0;
+	}
+
+	// menus and launchers act on one click, files and multiple choice on two
+	public bool one_click() {
+		string lay = this.layout_name();
+		return (lay == "list" || lay == "grid" || lay == "mosaic") && !this.is_files() && !this.get_on("multi");
+	}
+
+	// Where one click acts, what is under the pointer is what is selected: one
+	// mark, not two
+	private bool pointing() {
+		if (!this.one_click() || this.leaving || this.menu_open() || this.dialog != null ||
+			this.layout != null && this.layout.moving()) return false;
+		// of two panes, the one with the keyboard shows its cursor
+		if (this.has_css_class("pane") && this.get_focus_child() == null) this.focus_view();
+		return true;
+	}
+
+	public void point_at(uint pos) {
+		if (!this.pointing()) return;
+		this.leave_footer();
+		if (this.by_pointer && this.sel.selected == pos) return;
+		this.by_pointer = true;
+		if (pos < this.store.n_items) this.sel.selected = pos;
+		if (this.layout != null) this.layout.pointed();
+	}
+
+	private void point_at_footer(int at) {
+		if (this.pointing() && this.foot_at != at) this.enter_footer(at);
 	}
 
 	private void leave_footer() {
@@ -1436,9 +1471,20 @@ class View : Gtk.Box {
 			this.filter_menu(find, box, pop);
 		} else {
 			pop.child = sw;
+			// the one with the keyboard is the current one
+			for (var w = box.get_first_child(); w != null; w = w.get_next_sibling()) {
+				unowned Gtk.Widget b = w;
+				if (!(b is Gtk.Button)) continue;
+				b.notify["has-focus"].connect(() => {
+					if (b.has_focus) b.add_css_class("current");
+					else b.remove_css_class("current");
+				});
+				Tips.on_move(b, () => b.grab_focus());
+			}
 		}
 		pop.has_arrow = false;
 		pop.add_css_class("menu");
+		Tips.follow(pop);
 		pop.set_parent(this.ov);
 		Graphene.Point p = {}, q = { (float) x, (float) y };
 		if (!from.compute_point(this.ov, q, out p)) p = q;
@@ -1477,6 +1523,19 @@ class View : Gtk.Box {
 	private void filter_menu(Gtk.SearchEntry find, Gtk.Box box, Gtk.Popover pop) {
 		int at = 0;
 		Gtk.Button[] shown = {};
+		for (var w = box.get_first_child(); w != null; w = w.get_next_sibling()) {
+			unowned Gtk.Widget b = w;
+			Tips.on_move(b, () => {
+				for (int i = 0; i < shown.length; i++) {
+					if (shown[i] != b || i == at) continue;
+					shown[at].remove_css_class("current");
+					tint_entry(shown[at], find.text.down());
+					at = i;
+					shown[at].add_css_class("current");
+					tint_entry(shown[at], find.text.down());
+				}
+			});
+		}
 		find.search_changed.connect(() => {
 			string q = find.text.down();
 			int top = -1;
@@ -1743,7 +1802,12 @@ class View : Gtk.Box {
 		}
 		foreach (unowned string v in values.data) e.value(v);
 		this.emit(e);
-		if (!this.stays()) this.done_here();
+		if (!this.stays() && !this.leave(this.current())) this.done_here();
+	}
+
+	public bool leave(Item? it) {
+		this.leaving = this.layout != null && this.get_str("closes") != "window" && this.layout.leave(it);
+		return this.leaving;
 	}
 
 	// this view is finished: it goes, or with `closes=window' all of them
@@ -1775,6 +1839,7 @@ class View : Gtk.Box {
 	}
 
 	public void accept(string key = "enter") {
+		if (this.leaving) return;
 		if (key == "enter" && this.run_typed()) return;
 		if (this.foot_at >= 0 && this.foot_at < this.foot_items.length) {
 			this.activate_item(this.foot_items[this.foot_at], 1, key);
@@ -1973,6 +2038,7 @@ class View : Gtk.Box {
 
 	private bool on_key(uint val, Gdk.ModifierType state) {
 		string key = Keys.name(val, state);
+		this.by_pointer = false;
 		if (this.dialog != null) return this.dialog.key(key);
 		if (this.menu != null) {
 			if (key != "esc") return false;
